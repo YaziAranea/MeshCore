@@ -20,6 +20,10 @@
   формате. GPS PowerSaving убран на платах вне выпуска `heltec_mesh_solar`,
   `heltec_tracker`, `meshtracker_x1`, `t1000-e`.
 - Сборка ESP32 работает из пути с не-ASCII символами (`tools/esp32_relative_map.py`).
+- Перенесены исправления PowerSaving IoTThinks `Dev-PS18`: RXPS (таймер SX1262,
+  ложная преамбула, замер шума), `radio.fem.rxps` для V4.3 / V4 R8 / Tracker V2,
+  сон ESP32 при встроенном USB и TinyUSB, BLE-профили компаньонов, `batcontrol`
+  и Packet Filter v2.2 для повторителя, правки RAK3401 5V, Washtastic, M3, T1000-E.
 - Восемь профилей, двенадцать образов, лимиты 200 контактов nRF52 / 350 ESP32.
   Отдельный выпуск; прежние сохранены.
 
