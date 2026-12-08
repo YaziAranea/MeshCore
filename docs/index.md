@@ -5,7 +5,8 @@
 
 Начните с [главного README](../README.md). Документация модификации:
 
-- [изменения SmartUI 0.22](../RELEASE_NOTES_SmartUI_0.22_RU.md);
+- [изменения SmartUI 0.23](../RELEASE_NOTES_SmartUI_0.23_RU.md);
+- [переход на MeshCore 1.19.0](./MIGRATION_1.19_RU.md);
 - [удалённая консоль по LoRa и права контактов](./REMOTE_CLI_RU.md);
 - [хранение контактов и ошибки](./CONTACT_STORAGE_RU.md);
 - [поддерживаемые платы](./SUPPORTED_BOARDS_RU.md);

@@ -1,10 +1,10 @@
 # Участие в разработке
 
-Это неофициальный SmartUI-форк на базе MeshCore Companion 1.18.0
+Это неофициальный SmartUI-форк на базе MeshCore Companion 1.19.0
 с сохранёнными дополнениями PowerSaving из
 [IoTThinks/MeshCore](https://github.com/IoTThinks/MeshCore).
-[История базы и исходные commit](docs/MIGRATION_1.18_RU.md).
-В SmartUI 0.22 выпускаются восемь профилей: семь с дисплеем и ProMicro/FakeTec
+[История базы и исходные commit](docs/MIGRATION_1.19_RU.md).
+В SmartUI 0.23 выпускаются восемь профилей: семь с дисплеем и ProMicro/FakeTec
 HT-RA62 headless. Актуальная [матрица плат](docs/SUPPORTED_BOARDS_RU.md)
 определяет поддерживаемые конфигурации; наличие других вариантов в исходниках
 не добавляет их в публичный релиз.
@@ -28,7 +28,7 @@ Request в этом репозитории.
 
 ## Pull Request
 
-1. Создайте рабочую ветку от актуальной default branch репозитория — для SmartUI 0.22 это `smartui-0.22`. Для воспроизведения релиза используйте commit из его `RELEASE-MANIFEST.json`.
+1. Создайте рабочую ветку от актуальной default branch репозитория — для SmartUI 0.23 это `smartui-0.23`. Для воспроизведения релиза используйте commit из его `RELEASE-MANIFEST.json`.
 2. Делайте один логический фикс в одном Pull Request.
 3. Не смешивайте форматирование всего дерева с функциональной правкой.
 4. Обновите документацию и изображения, если меняется видимый интерфейс.

@@ -27,8 +27,8 @@ bool executeSmartUiCliCommand(const char* command, char* reply, size_t capacity)
 bool executeMeshCoreCliCommand(const char* command, char* reply, size_t capacity) {
   return executeSmartUiCliCommand(command, reply, capacity);
 }
-#define SMARTUI_VERSION "0.22"
-#define FIRMWARE_VERSION "v1.18.0"
+#define SMARTUI_VERSION "0.23"
+#define FIRMWARE_VERSION "v1.19.0"
 struct Board { const char* getManufacturerName() const { return "Test board"; } } board;
 
 struct Identity { uint8_t pub_key[PUB_KEY_SIZE] = {1, 2, 3, 4, 5, 6}; };

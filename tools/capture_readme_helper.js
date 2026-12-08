@@ -40,12 +40,12 @@ async function capture() {
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
     const fixture = fullSettingsFixture();
-    // The T096-shaped fixture's older TX-gain capability is not in SmartUI 0.22.
+    // The T096-shaped fixture's older TX-gain capability is not in SmartUI 0.23.
     fixture.caps.fem_pa = 0;
     fixture.settings.fem_pa = 0;
     fixture.schemas.fem_pa = {...fixture.schemas.fem_pa, supported: 0};
     await page.addInitScript(installApiMock, {
-      console: 1, control: 1, meshcore: 1, blePin: 1, firmware: '0.22',
+      console: 1, control: 1, meshcore: 1, blePin: 1, firmware: '0.23',
       soundPreview: true, manualAdc: true, wifi: false,
       caps: fixture.caps, settings: fixture.settings, schemas: fixture.schemas
     });
@@ -67,7 +67,7 @@ async function capture() {
     assert.match(await page.locator('#simple-device').textContent(), /SmartUI 0\.22/);
     assert.equal(await page.locator('#simple-title').textContent(), 'Демо-нода T096');
     assert.equal(await page.locator('#simple-setting-volume').inputValue(), '7');
-    assert.equal(await page.evaluate(() => SmartUiConsoleBridge.getContext().firmware), '0.22');
+    assert.equal(await page.evaluate(() => SmartUiConsoleBridge.getContext().firmware), '0.23');
 
     // Documentary annotation only. The production controls/layout remain intact.
     await page.locator('.simple-intro').evaluate(intro => {
@@ -107,7 +107,7 @@ async function capture() {
     assert.deepEqual(errors, [], 'Browser runtime errors after mobile capture');
     assert.deepEqual(network, [], 'No external network requests after mobile capture');
     console.log(JSON.stringify({output, width: clip.width, height: clip.height, helper: '2.9',
-      simulatedFirmware: '0.22', physicalDevice: false, externalRequests: network.length,
+      simulatedFirmware: '0.23', physicalDevice: false, externalRequests: network.length,
       mutationCommands: 0, browserErrors: errors.length, mobileOverflow: false,
       mobileOutput, mobileWidth: mobileClip.width, mobileHeight: mobileClip.height,
       sourceHtml: html}, null, 2));

@@ -8,7 +8,7 @@ import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.22"
+VERSION = "0.23"
 ZIP_NAME = f"SmartUI_Developer_Kit_{VERSION}.zip"
 DEVELOPMENT_ZIP_NAME = f"SmartUI_Developer_Kit_{VERSION}-development.zip"
 SOURCES = (
@@ -22,6 +22,7 @@ SOURCES = (
     "docs/EXTERNAL_BUZZER_RU.md",
     "docs/SUPPORTED_BOARDS_RU.md",
     "docs/MIGRATION_1.18_RU.md",
+    "docs/MIGRATION_1.19_RU.md",
     "docs/CONTACT_STORAGE_RU.md",
     "docs/FLASHING_RU.md",
     "docs/PROMICRO_GPS_RU.md",
@@ -37,6 +38,7 @@ SOURCES = (
     "docs/assets/ui/ui-overview-three-boards.png",
     "docs/assets/ui/v4-3-oled-clock.png",
     "docs/assets/ui/wireless-paper-wood-clock.png",
+    "RELEASE_NOTES_SmartUI_0.23_RU.md",
     "RELEASE_NOTES_SmartUI_0.22_RU.md",
     "RELEASE_NOTES_SmartUI_0.21_RU.md",
     "RELEASE_NOTES_SmartUI_0.20_RU.md",
@@ -105,7 +107,7 @@ def package(output, commit, *, root=ROOT, development=False, firmware_commit=Non
         "[Простое управление](../../docs/HELPER_SIMPLE_RU.md).\n\n"
         "[Дерево команд и макросы](../../docs/HELPER_CONSOLE_RU.md).\n\n"
         "Отдельный offline HTML и полная инструкция находятся в "
-        "[USB Helper из выпуска SmartUI 0.22](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.22).\n"
+        "[USB Helper из выпуска SmartUI 0.23](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.23).\n"
     ).encode("utf-8")
     title = (f"# SmartUI Developer Kit — LOCAL DEVELOPMENT (base {VERSION})\n\n"
              if development else f"# SmartUI {VERSION} — Developer Kit\n\n")

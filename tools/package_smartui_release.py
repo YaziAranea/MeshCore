@@ -29,10 +29,10 @@ from smartui_source_guard import build_override_reason, checkout_root
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.22"
-TAG = "smartui-0.22"
-NOTES_NAME = "RELEASE_NOTES_SmartUI_0.22_RU.md"
-ARCHIVE_NAME = "SmartUI_0.22_all-boards.zip"
+VERSION = "0.23"
+TAG = "smartui-0.23"
+NOTES_NAME = "RELEASE_NOTES_SmartUI_0.23_RU.md"
+ARCHIVE_NAME = "SmartUI_0.23_all-boards.zip"
 MANIFEST_NAME = "RELEASE-MANIFEST.json"
 ASSET_COUNT = 20
 DISTRIBUTION = "public"
@@ -266,8 +266,8 @@ def package_release(output: Path, files: list[tuple[Path, str]], notes: Path, co
         manifest = {
             "schema_version": 2, "version": VERSION, "tag": TAG, "commit": commit,
             "distribution": DISTRIBUTION,
-            "meshcore_core_version": "1.18.0",
-            "meshcore_core_commit": "81dbae592ffad40b4212bc0b37e82b38da08f4bc",
+            "meshcore_core_version": "1.19.0",
+            "meshcore_core_commit": "a2921870ce519bc05db29e1a8aa6d717ba19624c",
             "powersaving_upstream_commit": "a27e78e4da1389055b6dd16ce473112d25c8a5cd",
             "embedded_source_identity_verified": True,
             "experimental": False, "board_count": 7, "profile_count": 8, "firmware_count": 12,

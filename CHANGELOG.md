@@ -1,5 +1,31 @@
 # История изменений
 
+## [Smart UI 0.23](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.23) — 2026-12-08
+
+- Официальный MeshCore Companion 1.19.0 (`a2921870`) объединён с SmartUI.
+  Интерфейс SmartUI переехал в `src/helpers/ui/companion-new`, настройки
+  companion — в `src/helpers/CompanionNodePrefs.h`; `ui_task` создаётся
+  в `target.cpp` каждого варианта. `ver`: `SmartUI 0.23; firmware=v1.19.0`.
+- Из 1.19.0 взяты RadioLib 7.8.1, отбрасывание пакетов с повреждённым CRC
+  заголовка LoRa, фильтр недопустимого UTF-8 в сообщениях и CLI, пароль только
+  для чтения, новая модель GPS (`NmeaGpsDriver`, `GpsGuard`, `gps period`,
+  `CommonGpsPrefs`) и ограничения телеметрии сенсоров для гостевого входа.
+- Удалённая CLI-команда с недопустимым UTF-8 больше не получает `Error`:
+  пакет молча отбрасывается, команда по-прежнему не выполняется.
+- Сохранены интерфейс и CLI SmartUI, удалённая консоль 0.22, разметка DataStore,
+  RX PowerSaving, проверка свежести GPS-фикса и синхронизация часов после трёх
+  подряд RMC. Настройки и контакты 0.22 совместимы; новые поля добавлены в конец.
+- Новые официальные команды `ble.name`, `ui.*`, `buzzer` и настройки GPS в CLI
+  SmartUI пока недоступны. Ответы `gps` в CLI повторителя и сенсора — в официальном
+  формате. GPS PowerSaving убран на платах вне выпуска `heltec_mesh_solar`,
+  `heltec_tracker`, `meshtracker_x1`, `t1000-e`.
+- Сборка ESP32 работает из пути с не-ASCII символами (`tools/esp32_relative_map.py`).
+- Восемь профилей, двенадцать образов, лимиты 200 контактов nRF52 / 350 ESP32.
+  Отдельный выпуск; прежние сохранены.
+
+[Что изменилось и выбор файла](RELEASE_NOTES_SmartUI_0.23_RU.md) ·
+[Решения переноса](docs/MIGRATION_1.19_RU.md).
+
 ## [Smart UI 0.22](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.22) — 2026-10-23
 
 - Companion-нода принимает штатные зашифрованные LoRa CLI-команды type 3

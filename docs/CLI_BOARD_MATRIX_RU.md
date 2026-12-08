@@ -1,10 +1,10 @@
-# CLI SmartUI 0.22: команды по платам
+# CLI SmartUI 0.23: команды по платам
 
-Матрица относится к **семи аппаратным семействам SmartUI 0.22** и отдельному
+Матрица относится к **семи аппаратным семействам SmartUI 0.23** и отдельному
 headless-профилю ProMicro/FakeTec V4.
 Она помогает выбрать команды для своей ноды и элементы управления в приложении.
 С 0.18 доступен [внешний зуммер на четырёх ESP32](EXTERNAL_BUZZER_RU.md).
-В 0.22 меню и CLI одинаково запрещают новые конфликты LED, звука и вибро.
+С 0.22 меню и CLI одинаково запрещают новые конфликты LED, звука и вибро.
 Мостовой звук T096/T114 требует свободной штатной пары выводов;
 занятый вывод даёт `pin_conflict`, без переноса LED или отключения вибро.
 Синтаксис и примеры — в [справочнике команд](CONSOLE_COMMANDS_RU.md), формат обмена —
@@ -41,15 +41,15 @@ headless-профилю ProMicro/FakeTec V4.
 | Paper | Wireless Paper FULL — `Heltec_Wireless_Paper_companion_radio_ble_smartui_full` |
 
 Другие upstream environments не наследуют эту таблицу автоматически.
-[Выбор платы и файла прошивки](https://github.com/YaziAranea/MeshCore/blob/smartui-0.22/docs/SUPPORTED_BOARDS_RU.md).
+[Выбор платы и файла прошивки](https://github.com/YaziAranea/MeshCore/blob/smartui-0.23/docs/SUPPORTED_BOARDS_RU.md).
 Профили `SmartUI_*_headless` сохраняют задачу уведомлений и защиту АКБ, но
-экранные параметры недоступны. В 0.22 опубликован отдельный
-`ProMicro_FakeTec_RA62_Headless_UI_0.22.uf2` (`SmartUI_ProMicro_headless`).
+экранные параметры недоступны. В 0.23 опубликован отдельный
+`ProMicro_FakeTec_RA62_Headless_UI_0.23.uf2` (`SmartUI_ProMicro_headless`).
 Для него действует столбец ProMicro, кроме всех строк с условием «Экран».
 
 ## Удалённое управление на всех восьми профилях
 
-Каждый публичный профиль 0.22 принимает команды LoRa от контактов с выданным
+Каждый публичный профиль 0.23 принимает команды LoRa от контактов с выданным
 на этой ноде **Remote CLI**. Аппаратные ограничения из таблиц сохраняются.
 Способ подключения, Wi-Fi provisioning, сервис ADC и управление правами
 остаются локальными; точный список исключений и порядок выдачи доступа —
@@ -59,6 +59,10 @@ headless-профилю ProMicro/FakeTec V4.
 `set remote.cli FULL_PUBLIC_KEY on|off` доступны на всех восьми профилях.
 Нужен полный ключ существующего контакта — 64 hex-символа. Префикс не подходит.
 Helper 2.9 и Local CLI SDK эти новые команды не предоставляют.
+
+Новые команды официального companion CLI MeshCore 1.19.0 — `ble.name`, `ui.*`,
+`buzzer` и настройки GPS — в CLI SmartUI 0.23 пока недоступны и в матрицу
+не входят. Удалённая команда с недопустимым UTF-8 отбрасывается ядром без ответа.
 
 ## Команды, общие для семи плат
 
@@ -82,7 +86,7 @@ Helper 2.9 и Local CLI SDK эти новые команды не предост
 и не заменяет аппаратный сброс полностью зависшего процессора. Перезагрузка
 из меню и двоичная Companion-команда `CMD_REBOOT` по-прежнему требуют успешного
 сохранения. [Порядок принудительного перезапуска](CONSOLE_COMMANDS_RU.md#принудительная-перезагрузка).
-`help` в локальном CMD66 у 0.22 отсутствует; справка поставляется в документации.
+`help` в локальном CMD66 у 0.23 отсутствует; справка поставляется в документации.
 
 ## Радио и подключение
 
@@ -202,7 +206,7 @@ LED платы Paper — GPIO18; команды переназначения/у�
 мост и другие роли исключают занятые выводы; диапазон 0–127 не разрешает любой
 контакт из этого диапазона. Внешний мотор требует драйвера, а LED — ограничения тока.
 
-В 0.22 у V3/V4.3/R8/Paper `tone_pin` доступен для назначения при `caps sound=0`.
+В 0.23 у V3/V4.3/R8/Paper `tone_pin` доступен для назначения при `caps sound=0`.
 По умолчанию и после `set tone_pin -1` звук выключен; после назначения допустимого
 GPIO появляется `caps sound=1`. Это поддержка драйвера, не обнаружение зуммера.
 У трёх nRF52 `tone_pin=-1` не разрешён: отключайте звук через `sound`/`mute`.
@@ -304,7 +308,7 @@ GPS, **не поддерживаемый ни одним из семи проф�
 
 1. Выполните discovery CMD40 и найдите единственный `smartui_cli:1`.
 2. Прочитайте `ui hello`: для компактных команд нужен `control=1`; для изменений
-   также нужен `write=1`. Сам номер «0.22» этот обмен не заменяет.
+   также нужен `write=1`. Сам номер «0.23» этот обмен не заменяет.
 3. Проверьте `caps schema`. Для обычной настройки прочитайте `schema KEY`;
    включайте изменение только при `supported=1`. Затем получите `get KEY`.
 4. Перед записью GPIO перечитайте `options`, после записи — значение и зависящие
@@ -395,13 +399,15 @@ Python SDK содержит USB/TCP-адаптеры; BLE требует сво�
 
 ## Основание таблиц
 
-Таблицы обновлены для 0.22, включая выбираемый звуковой GPIO ESP32:
+Таблицы обновлены для 0.22, включая выбираемый звуковой GPIO ESP32. В 0.23
+CLI SmartUI перенесён на MeshCore 1.19.0 без изменения набора команд; интерфейс
+переехал в `src/helpers/ui/companion-new`. Исходники 0.23:
 
-- [Ключи, диапазоны, поддержка и чтение сохранённых значений — DeviceSettings](https://github.com/YaziAranea/MeshCore/blob/smartui-0.22/examples/companion_radio/DeviceSettings.cpp).
-- [Возможности конкретной ноды — main.cpp](https://github.com/YaziAranea/MeshCore/blob/smartui-0.22/examples/companion_radio/main.cpp).
-- [Пины, шрифты, уведомления и зависимости настроек — UITask](https://github.com/YaziAranea/MeshCore/blob/smartui-0.22/examples/companion_radio/ui-new/UITask.cpp).
-- [Интерфейс FEM: переключение TX gain отдельно от наличия PA](https://github.com/YaziAranea/MeshCore/blob/smartui-0.22/src/MeshCore.h).
-- [Аппаратные профили и драйверы](https://github.com/YaziAranea/MeshCore/tree/smartui-0.22/variants).
+- [Ключи, диапазоны, поддержка и чтение сохранённых значений — DeviceSettings](https://github.com/YaziAranea/MeshCore/blob/smartui-0.23/examples/companion_radio/DeviceSettings.cpp).
+- [Возможности конкретной ноды — main.cpp](https://github.com/YaziAranea/MeshCore/blob/smartui-0.23/examples/companion_radio/main.cpp).
+- [Пины, шрифты, уведомления и зависимости настроек — UITask](https://github.com/YaziAranea/MeshCore/blob/smartui-0.23/src/helpers/ui/companion-new/UITask.cpp).
+- [Интерфейс FEM: переключение TX gain отдельно от наличия PA](https://github.com/YaziAranea/MeshCore/blob/smartui-0.23/src/MeshCore.h).
+- [Аппаратные профили и драйверы](https://github.com/YaziAranea/MeshCore/tree/smartui-0.23/variants).
 
 При отличающейся конфигурации сборки или новом релизе приоритет имеют ответы
 конкретной ноды, а не имя платы в этой таблице.

@@ -2512,7 +2512,12 @@ def main() -> None:
     assert "usb_serial_interface.begin(Serial, isUsbCompanionLinkPresent)" in main_source
     assert "return Serial.dtr();" in main_source
     assert "if (connection_controller.status().usbConsoleEnabled)" in main_source
-    assert main_source.index("connection_controller.loop();") < main_source.index("the_mesh.loop();")
+    # 1.19 moved the_mesh.loop() into loopCore(); loop() must still service the
+    # connection controller before it runs the core.
+    core_body = main_source.split("static void loopCore() {", 1)[1].split("\n}", 1)[0]
+    assert "the_mesh.loop();" in core_body
+    loop_body = main_source.split("\nvoid loop() {", 1)[1].split("\n}", 1)[0]
+    assert loop_body.index("connection_controller.loop();") < loop_body.index("loopCore();")
     mesh_source = (CONTROLLER / "MyMesh.cpp").read_text(encoding="utf-8")
     arm = mesh_source.index("connection_controller.apiReplyQueued();")
     guard = mesh_source[max(0, arm - 500):arm]

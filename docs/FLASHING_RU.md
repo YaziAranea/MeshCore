@@ -1,8 +1,8 @@
 # Прошивка готового UF2 или BIN
 
-Эта ветка описывает единый `SmartUI 0.22` для семи плат. Контрольные суммы: `SHA256SUMS.txt` для UF2 и `SHA256SUMS-ESP32.txt` для всех четырёх ESP32-S3. Один `RELEASE-MANIFEST.json` связывает двенадцать прошивок с общим исходным commit.
+Эта ветка описывает единый `SmartUI 0.23` на базе MeshCore 1.19.0 для семи плат. Контрольные суммы: `SHA256SUMS.txt` для UF2 и `SHA256SUMS-ESP32.txt` для всех четырёх ESP32-S3. Один `RELEASE-MANIFEST.json` связывает двенадцать прошивок с общим исходным commit.
 
-[Изменения 0.22](../RELEASE_NOTES_SmartUI_0.22_RU.md); [исторические границы исправлений аудита 0.06](AUDIT_FIXES_0.06_RU.md). Сообщение о чёрном экране/бутлупе V4.3 после app-only update не объявляется исправленным: нужны загрузочный лог и точный файл с SHA256. Не используйте Erase или merged как диагностический эксперимент.
+[Изменения 0.23](../RELEASE_NOTES_SmartUI_0.23_RU.md); настройки и контакты 0.22 при обычном обновлении сохраняются; [исторические границы исправлений аудита 0.06](AUDIT_FIXES_0.06_RU.md). Сообщение о чёрном экране/бутлупе V4.3 после app-only update не объявляется исправленным: нужны загрузочный лог и точный файл с SHA256. Не используйте Erase или merged как диагностический эксперимент.
 
 > [!WARNING]
 > **Любой ESP32 `merged.bin` — только чистая установка со сбросом данных.**
@@ -28,19 +28,19 @@
 
 | Плата | UF2 |
 |---|---|
-| Heltec T096 FEM ON | `T096_UI_0.22.uf2` |
-| Heltec T114 с TFT | `T114_UI_0.22.uf2` |
-| ProMicro nRF52840 + Heltec RA62 с OLED | `ProMicro_RA62_UI_0.22.uf2` |
-| ProMicro / FakeTec V4 с HT-RA62 без дисплея | `ProMicro_FakeTec_RA62_Headless_UI_0.22.uf2` |
+| Heltec T096 FEM ON | `T096_UI_0.23.uf2` |
+| Heltec T114 с TFT | `T114_UI_0.23.uf2` |
+| ProMicro nRF52840 + Heltec RA62 с OLED | `ProMicro_RA62_UI_0.23.uf2` |
+| ProMicro / FakeTec V4 с HT-RA62 без дисплея | `ProMicro_FakeTec_RA62_Headless_UI_0.23.uf2` |
 
-Для ближайшего отката скачивайте файл своей платы и манифест из [SmartUI 0.21](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.21). Более старые выпуски также сохранены.
+Для ближайшего отката скачивайте файл своей платы и манифест из [SmartUI 0.22](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.22). Более старые выпуски также сохранены.
 
 | ESP32-S3 цель | Чистая установка / Web Flasher | Обновление приложения |
 |---|---|---|
-| Heltec V3 OLED | `Heltec_V3_UI_0.22-merged.bin` | `Heltec_V3_UI_0.22-update.bin` |
-| Heltec V4.3 OLED FEM ON | `Heltec_V4.3_UI_0.22-merged.bin` | `Heltec_V4.3_UI_0.22-update.bin` |
-| Wireless Paper FULL | `Paper_UI_0.22-merged.bin` | `Paper_UI_0.22-update.bin` |
-| Heltec V4 R8 OLED FEM ON | `Heltec_V4_R8_UI_0.22-merged.bin` | `Heltec_V4_R8_UI_0.22-update.bin` |
+| Heltec V3 OLED | `Heltec_V3_UI_0.23-merged.bin` | `Heltec_V3_UI_0.23-update.bin` |
+| Heltec V4.3 OLED FEM ON | `Heltec_V4.3_UI_0.23-merged.bin` | `Heltec_V4.3_UI_0.23-update.bin` |
+| Wireless Paper FULL | `Paper_UI_0.23-merged.bin` | `Paper_UI_0.23-update.bin` |
+| Heltec V4 R8 OLED FEM ON | `Heltec_V4_R8_UI_0.23-merged.bin` | `Heltec_V4_R8_UI_0.23-update.bin` |
 
 Для FakeTec V4 без экрана используйте отдельный headless UF2. Сверьте стандартную распайку nRF52840 + HT-RA62/TCXO; коэффициент ADC зависит от установленного делителя. Без прежних настроек BLE PIN — `123456`; при обновлении сохраняется прежний код. Неизвестный PIN читается через Helper 2.9 по USB без BLE-сопряжения и без сброса данных; порядок ниже.
 
@@ -66,7 +66,7 @@ SHA-256 и запишите приложение по `0x10000` **без Erase F
 
 **V3 уже очищена, после Erase появился `STORAGE ERROR`:**
 
-1. Заново скачайте `Heltec_V3_UI_0.22-merged.bin`
+1. Заново скачайте `Heltec_V3_UI_0.23-merged.bin`
    и актуальный `SHA256SUMS-ESP32.txt` из того же выпуска.
 2. Проверьте контрольную сумму. В общем `RELEASE-MANIFEST.json` запись V3
    должна содержать `storage.v3_fs2_recovery: true`; внутри прошивки сохранён маркер `FS2`.
@@ -233,7 +233,7 @@ Wireless Paper не выводит PIN самопроизвольно: запу�
 
 ## Что проверить после запуска
 
-- Заставка показывает `MeshCore` и короткое `0.22`. В `Настройки → Дополнительно → О прошивке` доступны SmartUI, Core и идентификатор исходников; USB-команда `info` сообщает также плату и подключения. Встроенные маркеры проверяются валидатором публикации.
+- Заставка показывает `MeshCore` и короткое `0.23`. Команда `ver` отвечает `SmartUI 0.23; firmware=v1.19.0`. В `Настройки → Дополнительно → О прошивке` доступны SmartUI, Core и идентификатор исходников; USB-команда `info` сообщает также плату и подключения. Встроенные маркеры проверяются валидатором публикации.
 - Дисплей соответствует ориентации и размеру платы.
 - Один щелчок листает вперёд, двойной — назад, длинный — выбирает.
 - BLE подключается и синхронизирует время/контакты.
