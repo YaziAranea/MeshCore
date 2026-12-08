@@ -11,6 +11,7 @@
 #include "esp_pm.h"
 #include "esp_bt.h"
 #include <helpers/SmartUiSleepPolicy.h>
+#include <helpers/PowerSaving.h>
 #if defined(SMARTUI_CONNECTION_SELECTOR) && SMARTUI_CONNECTION_SELECTOR
 static esp_pm_lock_handle_t companion_sleep_lock = nullptr;
 static bool companion_sleep_lock_held = false;
@@ -1244,7 +1245,12 @@ void setup() {
 #endif
 
   // Configure Power Management
-#if (defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT) || \
+#if ESP32_HW_USB_CDC && defined(SMARTUI_CONNECTION_SELECTOR) && SMARTUI_CONNECTION_SELECTOR
+  // PowerSaving variant (PS18 e3fd3b53): HW USB CDC (Heltec V4, XIAO S3...) may
+  // auto light sleep; loop() holds companion_sleep_lock while a PC is connected,
+  // because light sleep stops the USB Serial/JTAG peripheral.
+  pm_config = { .max_freq_mhz = 80, .min_freq_mhz = 40, .light_sleep_enable = true };
+#elif (defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT) || \
     (defined(ENABLE_USB_INTERFACE) && \
      !(defined(SMARTUI_CONNECTION_SELECTOR) && SMARTUI_CONNECTION_SELECTOR))
   // Disable automatic light sleep for USB CDC Serial and USB Companion
@@ -1338,8 +1344,11 @@ void loop() {
 #ifdef DISPLAY_CLASS
     ui_active = ui_task.shouldHoldLightSleepLock();
 #endif
+    // PowerSaving variant (PS18 e3fd3b53): no auto light sleep while a PC is
+    // connected over HW USB CDC, so the USB console/companion link survives.
+    const bool usb_host = PowerSaving::isUsbHostConnected();
     const bool hold = smartui::holdCompanionLightSleep(
-        connection_controller.status().selected == CompanionMode::USB,
+        connection_controller.status().selected == CompanionMode::USB || usb_host,
         companion_wifi_awake, connection_controller.consoleActive(millis()),
         ui_active, the_mesh.isCLIRescue());
     if (hold && !companion_sleep_lock_held) {
@@ -1360,7 +1369,12 @@ void loop() {
       vTaskDelay(pdMS_TO_TICKS(10)); // attempt to sleep
     }
   #elif defined(ENABLE_USB_INTERFACE)
-    vTaskDelay(pdMS_TO_TICKS(10)); // attempt to sleep
+    // PowerSaving variant (PS18 44b26fb1, fff1adbc): a USB companion yields only
+    // when USB is idle and no PC needs it (UART/TinyUSB CDC: never).
+    if (!PowerSaving::hasUsbPendingWork() &&
+        !usb_serial_interface.isReadBusy() && !usb_serial_interface.isWriteBusy()) {
+      vTaskDelay(pdMS_TO_TICKS(10)); // attempt to sleep
+    }
   #endif
 #endif
   }

@@ -428,7 +428,12 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
 #elif defined(ESP32) && !defined(WITH_BRIDGE)
       _prefs->powersaving_enabled = 1;
       savePrefs();
+      // PowerSaving variant: HW USB CDC boards stay awake while a PC is connected
+#if ARDUINO_USB_CDC_ON_BOOT == 1 && ARDUINO_USB_MODE == 1
+      strcpy(reply, "on - After 10 seconds, awake while USB is on a PC");
+#else
       strcpy(reply, "on - After 2 minutes");
+#endif
 #elif defined(WITH_BRIDGE)
       strcpy(reply, "Bridge not supported");
 #else

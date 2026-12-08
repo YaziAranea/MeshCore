@@ -3,6 +3,9 @@
 
 #include "MyMesh.h"
 
+// PowerSaving variant
+#include <helpers/PowerSaving.h>
+
 #ifdef ETHERNET_ENABLED
   #define ETHERNET_CLI_BANNER "MeshCore Room Server CLI"
   #include <helpers/nrf52/EthernetCLI.h>
@@ -22,7 +25,14 @@ static char ethernet_command[MAX_POST_TEXT_LEN+1];
 #endif
 
 // For power saving
-unsigned long POWERSAVING_FIRSTSLEEP_SECS = 120; // The first sleep (if enabled) from boot
+// The first sleep (if enabled) from boot. Boards with HW USB CDC keep the serial
+// console while a PC is connected (see PowerSaving::hasUsbPendingWork()), so they
+// may start sleeping almost immediately.
+#if ESP32_HW_USB_CDC
+unsigned long POWERSAVING_FIRSTSLEEP_SECS = 10;
+#else
+unsigned long POWERSAVING_FIRSTSLEEP_SECS = 120;
+#endif
 
 void setup() {
   Serial.begin(115200);
@@ -178,8 +188,9 @@ void loop() {
 #if defined(NRF52_PLATFORM)
     board.sleep(0); // nrf ignores seconds param, sleeps whenever possible
 #else
-    if (the_mesh.millisHasNowPassed(POWERSAVING_FIRSTSLEEP_SECS * 1000)) { // To check if it is time to sleep
-      board.sleep(30); // Sleep. Wake up after a while or when receiving a LoRa packet
+    if (the_mesh.millisHasNowPassed(POWERSAVING_FIRSTSLEEP_SECS * 1000) && // To check if it is time to sleep
+        !PowerSaving::hasUsbPendingWork()) { // HW USB CDC: no sleep while a PC is connected
+      board.sleep(1); // Sleep. Wake up after a while or when receiving a LoRa packet
     }
 #endif
   }
