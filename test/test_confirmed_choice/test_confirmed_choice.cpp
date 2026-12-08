@@ -2,7 +2,7 @@
 
 #include <climits>
 
-#include "../../examples/companion_radio/ui-new/ConfirmedChoice.h"
+#include "../../src/helpers/ui/companion-new/ConfirmedChoice.h"
 
 namespace {
 

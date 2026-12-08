@@ -195,5 +195,9 @@ public:
   bool setChannel(int idx, const ChannelDetails& src);
   int findChannelIdx(const mesh::GroupChannel& ch);
 
+  // Returns true when prefs were persisted; SmartUI's MyMesh::savePrefs() reports flash write failures.
+  virtual bool savePrefs() { return false; }
+  virtual void enterCLIRescue() { }
+
   void loop();
 };

@@ -62,7 +62,7 @@ int main(){
     with tempfile.TemporaryDirectory(prefix='smartui-fatal-') as tmp:
         folder=Path(tmp)
         (folder/'test.cpp').write_text(code,encoding='utf-8')
-        include=ROOT/'examples/companion_radio/ui-new'
+        include=ROOT/'src/helpers/ui/companion-new'
         flags=['-std=c++11','-Wall','-Wextra','-Werror','-O2']
         if shutil.which('g++'):
             subprocess.run(['g++',*flags,'-I',str(include),str(folder/'test.cpp'),'-o',str(folder/'test')],check=True)

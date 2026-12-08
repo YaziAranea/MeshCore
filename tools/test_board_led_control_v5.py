@@ -270,7 +270,7 @@ def main() -> None:
 
     # Ownership really passes to the existing UI: PIN_LED remains selectable
     # for notifications, and the board-LED master has an explicit OFF path.
-    ui = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    ui = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     promicro_pins = ui[ui.index("#if defined(PROMICRO)"):ui.index("#elif", ui.index("#if defined(PROMICRO)"))]
     apply_leds = function(ui, "void UITask::applyBoardLedsState()")
     assert "PIN_LED" in promicro_pins

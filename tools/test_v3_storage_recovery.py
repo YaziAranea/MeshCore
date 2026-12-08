@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADERS = ROOT / "examples/companion_radio/ui-new"
+HEADERS = ROOT / "src/helpers/ui/companion-new"
 STUB = r'''
 #pragma once
 #include <stdint.h>

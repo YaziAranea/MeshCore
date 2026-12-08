@@ -98,7 +98,7 @@ CURRENT_KEY_LABELS = (
 
 @lru_cache(maxsize=1)
 def firmware_keyboard_keys():
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     table = source.split("quick_reply_keyboard_pages[][QR_KB_KEYS] = {",1)[1].split("\n};",1)[0]
     values = re.findall(r'QR_KB_(TEXT|ACTION|PAGE)_KEY\("([^"]*)"(?:,\s*([A-Z_0-9]+))?\)', table)
     assert len(values) == 72, "keyboard page shape changed"

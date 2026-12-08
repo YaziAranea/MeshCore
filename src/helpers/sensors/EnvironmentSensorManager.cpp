@@ -164,66 +164,6 @@ static Adafruit_VL53L0X VL53L0X;
 static RAK12035_SoilMoisture RAK12035;
 #endif
 
-#if ENV_INCLUDE_GPS && defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
-#define RAK_WISBLOCK_GPS
-#endif
-
-#ifdef RAK_WISBLOCK_GPS
-// -1 = no enable pin; out-of-range values are no-ops in pinMode/digitalWrite,
-// while 0 would be a real GPIO (P0.00 = LFXO crystal on nRF52)
-static uint32_t gpsResetPin = -1;
-static bool i2cGPSFlag = false;
-static bool serialGPSFlag = false;
-#ifndef TELEM_RAK12500_ADDRESS
-#define TELEM_RAK12500_ADDRESS   0x42     //RAK12500 Ublox GPS via i2c
-#endif
-#include <SparkFun_u-blox_GNSS_Arduino_Library.h>
-static SFE_UBLOX_GNSS ublox_GNSS;
-
-class RAK12500LocationProvider : public LocationProvider {
-  long _lat = 0;
-  long _lng = 0;
-  long _alt = 0;
-  int _sats = 0;
-  long _epoch = 0;
-  bool _fix = false;
-  int _pin_en = -1;
-public:
-  long getLatitude() override { return _lat; }
-  long getLongitude() override { return _lng; }
-  long getAltitude() override { return _alt; }
-  long satellitesCount() override { return _sats; }
-  bool isValid() override { return _fix; }
-  long getTimestamp() override { return _epoch; }
-  void sendSentence(const char * sentence) override { }
-  void reset() override { }
-  void begin() override { }
-  void stop() override { }
-  void loop() override {
-    static long next_gps_update = 0;
-    if ((int32_t)(millis() - next_gps_update) >= 0) {
-      if (ublox_GNSS.getGnssFixOk(8)) {
-        _fix = true;
-        _lat = ublox_GNSS.getLatitude(2) / 10;
-        _lng = ublox_GNSS.getLongitude(2) / 10;
-        _alt = ublox_GNSS.getAltitude(2);
-        _sats = ublox_GNSS.getSIV(2);
-      } else {
-        _fix = false;
-      }
-      _epoch = ublox_GNSS.getUnixEpoch(2);
-
-      next_gps_update = millis() + 1000;
-    }
-  }
-  bool isEnabled() override { return true; }
-  void setPinEn(int pin_en) override { _pin_en = pin_en; }
-  int getPinEn() override { return _pin_en; }
-};
-
-static RAK12500LocationProvider RAK12500_provider;
-#endif
-
 // ============================================================
 // I2C bus scanner
 // Probes every valid address and records which ones ACK.
@@ -389,14 +329,17 @@ static void query_ina3221(uint8_t ch, uint8_t sub_ch, CayenneLPP& lpp) {
 #endif
 
 #if ENV_INCLUDE_INA219
-static uint8_t init_ina219(TwoWire* wire, uint8_t) {
-  // INA219 static instance was constructed with the address; begin() uses it.
-  return INA219.begin(wire) ? 1 : 0;
+static Adafruit_INA219 INA219_ALT((TELEM_INA219_ADDRESS == 0x40) ? 0x41 : 0x40);
+static Adafruit_INA219* active_ina219 = &INA219;
+
+static uint8_t init_ina219(TwoWire* wire, uint8_t addr) {
+  active_ina219 = (addr == TELEM_INA219_ADDRESS) ? &INA219 : &INA219_ALT;
+  return active_ina219->begin(wire) ? 1 : 0;
 }
 static void query_ina219(uint8_t ch, uint8_t, CayenneLPP& lpp) {
-  lpp.addVoltage(ch, INA219.getBusVoltage_V());
-  lpp.addCurrent(ch, INA219.getCurrent_mA() / 1000.0f);
-  lpp.addPower(ch, INA219.getPower_mW() / 1000.0f);
+  lpp.addVoltage(ch, active_ina219->getBusVoltage_V());
+  lpp.addCurrent(ch, active_ina219->getCurrent_mA() / 1000.0f);
+  lpp.addPower(ch, active_ina219->getPower_mW() / 1000.0f);
 }
 #endif
 
@@ -568,6 +511,7 @@ struct SensorDef {
 };
 
 #define TELEM_BOSCH_ALT_ADDR(addr) ((uint8_t)((addr) == 0x76 ? 0x77 : 0x76))
+#define TELEM_INA219_ALT_ADDR(addr) ((uint8_t)((addr) == 0x40 ? 0x41 : 0x40))
 
 static const SensorDef SENSOR_TABLE[] = {
 #if ENV_INCLUDE_AHTX0
@@ -619,6 +563,7 @@ static const SensorDef SENSOR_TABLE[] = {
 #endif
 #if ENV_INCLUDE_INA219
   { TELEM_INA219_ADDRESS,  "INA219",       init_ina219,   query_ina219   },
+  { TELEM_INA219_ALT_ADDR(TELEM_INA219_ADDRESS), "INA219", init_ina219, query_ina219 },
 #endif
 #if ENV_INCLUDE_INA260
   { TELEM_INA260_ADDRESS,  "INA260",       init_ina260,   query_ina260   },
@@ -642,6 +587,7 @@ static const SensorDef SENSOR_TABLE[] = {
 };
 
 #undef TELEM_BOSCH_ALT_ADDR
+#undef TELEM_INA219_ALT_ADDR
 
 static const size_t SENSOR_TABLE_SIZE = (sizeof(SENSOR_TABLE) / sizeof(SENSOR_TABLE[0])) - 1;
 
@@ -654,11 +600,7 @@ static const size_t SENSOR_TABLE_SIZE = (sizeof(SENSOR_TABLE) / sizeof(SENSOR_TA
 
 bool EnvironmentSensorManager::begin() {
   #if ENV_INCLUDE_GPS
-  #ifdef RAK_WISBLOCK_GPS
-  rakGPSInit();
-  #else
   initBasicGPS();
-  #endif
   #endif
 
   #if ENV_PIN_SDA && ENV_PIN_SCL
@@ -714,9 +656,11 @@ bool EnvironmentSensorManager::begin() {
 bool EnvironmentSensorManager::querySensors(uint8_t requester_permissions, CayenneLPP& telemetry) {
   next_available_channel = TELEM_CHANNEL_SELF + 1;
 
-  if (requester_permissions & TELEM_PERM_LOCATION && gps_active) {
+  #if ENV_INCLUDE_GPS
+  if (requester_permissions & TELEM_PERM_LOCATION && _location && _location->isGpsOn()) {
     telemetry.addGPS(TELEM_CHANNEL_SELF, node_lat, node_lon, node_altitude);
   }
+  #endif
 
   if (requester_permissions & TELEM_PERM_ENVIRONMENT) {
     for (int i = 0; i < _active_sensor_count; i++) {
@@ -732,7 +676,7 @@ bool EnvironmentSensorManager::querySensors(uint8_t requester_permissions, Cayen
 int EnvironmentSensorManager::getNumSettings() const {
   int settings = 0;
   #if ENV_INCLUDE_GPS
-    if (gps_detected) settings++;  // only show GPS setting if GPS is detected
+    if (gps_detected) settings += 1;  // GPS enablement
   #endif
   return settings;
 }
@@ -751,7 +695,7 @@ const char* EnvironmentSensorManager::getSettingValue(int i) const {
   int settings = 0;
   #if ENV_INCLUDE_GPS
     if (gps_detected && i == settings++) {
-      return gps_active ? "1" : "0";
+      return _location->isGpsOn() ? "1" : "0";
     }
   #endif
   return NULL;
@@ -761,11 +705,9 @@ bool EnvironmentSensorManager::setSettingValue(const char* name, const char* val
   #if ENV_INCLUDE_GPS
   if (_location && gps_detected && strcmp(name, "gps") == 0) {
     if (strcmp(value, "0") == 0) {
-      gps_active = false; // Disabled by CLI or App
-      stop_gps();
+      stop_gps();   // Disabled by CLI or App
     } else {
-      gps_active = true; // Enabled by CLI or App
-      start_gps();
+      start_gps();  // Enabled by CLI or App
     }
     return true;
   }
@@ -780,207 +722,77 @@ bool EnvironmentSensorManager::setSettingValue(const char* name, const char* val
 
 #if ENV_INCLUDE_GPS
 void EnvironmentSensorManager::initBasicGPS() {
-  gps_active = gps_wake = false;
+  gps_wake = false;
   gps_detected = false;
   if (!_location) return;
 
 #if defined(SMARTUI_OPTIONAL_UART_GPS) && SMARTUI_OPTIONAL_UART_GPS
   // This is a user-connectable port, not an onboard receiver to probe at boot.
   // Keep the setting available even with no module and keep UART/power disabled.
-  gps_detected = (_location != nullptr);
-  gps_active = false;
-  gps_wake = false;
-  if (_location) _location->stop();
+  gps_detected = true;
+  _location->setGpsOn(false);
   return;
 #endif
-
-  Serial1.setPins(PIN_GPS_TX, PIN_GPS_RX);
-
-  #ifdef GPS_BAUD_RATE
-  Serial1.begin(GPS_BAUD_RATE);
-  #else
-  Serial1.begin(9600);
-  #endif
-
-  // Try to detect if GPS is physically connected to determine if we should expose the setting
-  _location->begin();
-  _location->reset();
 
   #ifndef PIN_GPS_EN
     MESH_DEBUG_PRINTLN("No GPS wake/reset pin found for this board. Continuing on...");
   #endif
 
-  // Give the GPS time to power up and emit its first NMEA sentence. Cold-start
-  // modules can take several seconds, so poll for up to ~5s instead of checking
-  // once after a fixed 1s delay -- returning as soon as any data appears, so
-  // fast modules add no boot delay (issue #2258).
-#ifdef ENV_SKIP_GPS_DETECT
-  gps_detected = true;
-#else
-  gps_detected = false;
-  for (int i = 0; i < 20 && !gps_detected; i++) {
-    delay(250);
-    gps_detected = (Serial1.available() > 0);
-  }
-#endif
-
-  if (gps_detected) {
-    MESH_DEBUG_PRINTLN("GPS detected");
-    #ifdef PERSISTANT_GPS
-      gps_active = true;
-      gps_wake = true;
-      _location->syncTime();
-      _location->setNextSleep();
-      return;
-    #endif
-  } else {
-    MESH_DEBUG_PRINTLN("No GPS detected");
-  }
-  _location->stop();
-  gps_active = false; //Set GPS visibility off until setting is changed
-  gps_wake = false;
+  // The provider powers the GPS, waits up to ~5 s for its first NMEA sentence and leaves
+  // it on (PERSISTANT_GPS, FORCE_GPS_ALIVE on RAK) or off. A GPS left on gets its
+  // PowerSaving wake window (time sync, next sleep) from loop().
+  gps_detected = _location->autoDetect();
+  MESH_DEBUG_PRINTLN("%s", gps_detected ? "GPS detected" : "No GPS detected");
 }
 
-// gps code for rak might be moved to MicroNMEALoactionProvider
-// or make a new location provider ...
-#ifdef RAK_WISBLOCK_GPS
-void EnvironmentSensorManager::rakGPSInit() {
-  if (!_location) return;
-  Serial1.setPins(PIN_GPS_TX, PIN_GPS_RX);
-
-#ifdef GPS_BAUD_RATE
-  Serial1.begin(GPS_BAUD_RATE);
-#else
-  Serial1.begin(9600);
-#endif
-
-  // search for the correct IO standby pin depending on socket used
-  if (gpsIsAwake(WB_IO2)) {
-    _location->setPinEn(WB_IO2); // WB_IO2 is the power switch for all sensor and IO slots
-    _location->begin();
-    gps_wake = true;
-  } else {
-    MESH_DEBUG_PRINTLN("No GPS found");
-    gps_active = false;
-    gps_detected = false;
-    Serial1.end();
-    return;
-  }
-
-#ifndef FORCE_GPS_ALIVE // for use with repeaters, until GPS toggle is implimented
-  // Now that GPS is found and set up, set to sleep for initial state
-  gps_active = false;
-  stop_gps();
-#else
-  gps_wake = gps_active;
-#endif
-}
-
-bool EnvironmentSensorManager::gpsIsAwake(uint8_t ioPin) {
-
-  #if defined(ETHERNET_ENABLED) && defined(RAK_BOARD)
-    if (ioPin == WB_IO2) {
-      // WB_IO2 powers the Ethernet module on RAK baseboards.
-      return false;
-    }
-  #endif
-
-  #ifndef RAK_3401
-  //set initial waking state
-  pinMode(ioPin, OUTPUT);
-  digitalWrite(ioPin, LOW);
-  delay(500);
-  digitalWrite(ioPin,HIGH);
-  #endif
-
-  // give gps time to power up
-  delay(500);
-
-  // Try to init RAK12500 on I2C
-  if (ublox_GNSS.begin(Wire) == true) {
-    MESH_DEBUG_PRINTLN("RAK12500 GPS init correctly with pin %i", ioPin);
-    ublox_GNSS.setI2COutput(COM_TYPE_UBX);
-    ublox_GNSS.enableGNSS(true, SFE_UBLOX_GNSS_ID_GPS);
-    ublox_GNSS.enableGNSS(true, SFE_UBLOX_GNSS_ID_GALILEO);
-    ublox_GNSS.enableGNSS(true, SFE_UBLOX_GNSS_ID_GLONASS);
-    ublox_GNSS.enableGNSS(true, SFE_UBLOX_GNSS_ID_SBAS);
-    ublox_GNSS.enableGNSS(true, SFE_UBLOX_GNSS_ID_BEIDOU);
-    ublox_GNSS.enableGNSS(true, SFE_UBLOX_GNSS_ID_IMES);
-    ublox_GNSS.enableGNSS(true, SFE_UBLOX_GNSS_ID_QZSS);
-    ublox_GNSS.setMeasurementRate(1000);
-    ublox_GNSS.saveConfigSelective(VAL_CFG_SUBSEC_IOPORT);
-    gpsResetPin = ioPin;
-    i2cGPSFlag = true;
-    gps_active = true;
-    gps_detected = true;
-
-    _location = &RAK12500_provider;
-    return true;
-  } else if (Serial1.available()) { // RAK12501 (L76K) on UART
-    MESH_DEBUG_PRINTLN("Serial GPS init correctly and is turned on");
-    gpsResetPin = ioPin;
-    serialGPSFlag = true;
-    gps_active = true;
-    gps_detected = true;
-    return true;
-  }
-
-  #ifndef RAK_3401
-  pinMode(ioPin, INPUT);
-  #endif
-  MESH_DEBUG_PRINTLN("GPS did not init with this IO pin... try the next");
-  return false;
-}
-#endif
-
+// GPS setting ON (CLI or App). Turning on a GPS that is already on does not restart it,
+// so a partially qualified fix is kept; a GPS asleep in PowerSaving is woken.
 void EnvironmentSensorManager::start_gps() {
-  // User intent and physical wake state are separate. The scheduler cannot
-  // turn a user-disabled receiver back on, even for a telemetry sync request.
-  if (!_location || !gps_detected || !gps_active || gps_wake) return;
-  gps_wake = true;
-  _next_gps_update = static_cast<uint32_t>(millis());
-
-#ifdef RAK_WISBLOCK_GPS
-#ifdef FORCE_GPS_ALIVE
-  // There is no UART command to enter power save for L76K
-  if (i2cGPSFlag) ublox_GNSS.powerSaveMode(false);
-#elif !defined(RAK_3401)
-  pinMode(gpsResetPin, OUTPUT);
-  digitalWrite(gpsResetPin, HIGH); // WB_IO2
-#endif
-#endif
-
-  _location->begin();
-  _location->reset();
-  _location->syncTime();
-  _location->setNextSleep();
+  if (!_location || !gps_detected) return;
+  if (!_location->isGpsOn()) _location->setGpsOn(true);
+  wake_gps();
 
 #ifndef PIN_GPS_EN
   MESH_DEBUG_PRINTLN("Start GPS is N/A on this board. Actual GPS state unchanged");
 #endif
 }
 
+// GPS setting OFF (CLI or App)
 void EnvironmentSensorManager::stop_gps() {
   gps_wake = false;
   if (!_location) return;
   _location->stopTimeSync();
   _location->setNextWake();
+  _location->setGpsOn(false);   // stops the receiver
 
-  #ifdef RAK_WISBLOCK_GPS
-  #ifdef FORCE_GPS_ALIVE
-    // There is no UART command to enter power save for L76K
-    if(i2cGPSFlag) ublox_GNSS.powerSaveMode(false);
-  #elif !defined(RAK_3401)
-    pinMode(gpsResetPin, OUTPUT);
-    digitalWrite(gpsResetPin, LOW); // WB_IO2
-  #endif
-  #endif
-
-  _location->stop();
-
-  #ifndef PIN_GPS_EN
+#ifndef PIN_GPS_EN
   MESH_DEBUG_PRINTLN("Stop GPS is N/A on this board. Actual GPS state unchanged");
-  #endif
+#endif
+}
+
+// PowerSaving wake window: the GPS stays on until the time is synced or the window ends.
+// Only for a GPS whose setting is ON: the scheduler (and a telemetry time sync request)
+// cannot turn on a GPS the user turned off.
+void EnvironmentSensorManager::wake_gps() {
+  if (!_location || !gps_detected || !_location->isGpsOn() || gps_wake) return;
+  gps_wake = true;
+  _next_gps_update = static_cast<uint32_t>(millis());
+  if (!_location->isActive()) {
+    _location->begin();
+    _location->reset();
+  }
+  _location->syncTime();
+  _location->setNextSleep();
+}
+
+// PowerSaving sleep: the GPS setting stays ON, the receiver is powered down until the next
+// wake window (or a time sync request).
+void EnvironmentSensorManager::sleep_gps() {
+  gps_wake = false;
+  if (!_location) return;
+  _location->stopTimeSync();
+  _location->setNextWake();
+  _location->stop();
 }
 #endif // ENV_INCLUDE_GPS
 
@@ -988,34 +800,42 @@ void EnvironmentSensorManager::stop_gps() {
 void EnvironmentSensorManager::loop() {
 
   #if ENV_INCLUDE_GPS
-  if (_location && gps_detected && gps_active) {
-    const bool power_saving = _location->isPowerSavingEnabled();
-    // Observe both ON and OFF transitions. Disabling duty cycling must wake a
-    // sleeping receiver, but never one whose user setting is OFF.
-    _location->updatePowerSavingSettings(gps_wake);
-    if (!gps_wake && (!power_saving || _location->waitingTimeSync() ||
-        static_cast<int32_t>(static_cast<uint32_t>(millis()) - _location->getNextWake()) >= 0)) {
-      start_gps();
-    }
-    if (gps_wake) {
-      _location->loop();
-      const uint32_t now = millis();
-      const bool ready_to_sleep = power_saving &&
-          (static_cast<int32_t>(now - _location->getNextSleep()) >= 0 ||
-           !_location->waitingTimeSync());
-      // Preserve the final fresh fix before stop() invalidates parser state.
-      if (ready_to_sleep || static_cast<int32_t>(now - _next_gps_update) >= 0) {
-        if (_location->isValid()) {
-          node_lat = static_cast<double>(_location->getLatitude()) / 1000000.;
-          node_lon = static_cast<double>(_location->getLongitude()) / 1000000.;
-          node_altitude = static_cast<double>(_location->getAltitude()) / 1000.;
-        }
-        _next_gps_update = now + gps_update_interval_sec * 1000U;
+  if (_location) {
+    // The provider runs its own timers ("gps once", periodic mode, hardware switch)
+    // even while the receiver is off.
+    _location->loop();
+    if (gps_detected && _location->isGpsOn()) {
+      // PowerSaving duty cycle. In periodic mode (gps period) the provider switches
+      // the receiver itself, so PowerSaving leaves it alone.
+      const bool power_saving = _location->isPowerSavingEnabled() && _location->getGpsPeriod() == 0;
+      // Observe both ON and OFF transitions. Disabling duty cycling must wake a
+      // sleeping receiver, but never one whose user setting is OFF.
+      _location->updatePowerSavingSettings(gps_wake);
+      if (!gps_wake && (!power_saving || _location->waitingTimeSync() ||
+          static_cast<int32_t>(static_cast<uint32_t>(millis()) - _location->getNextWake()) >= 0)) {
+        wake_gps();
       }
-      if (ready_to_sleep) stop_gps();
+      if (gps_wake) {
+        const uint32_t now = millis();
+        const bool ready_to_sleep = power_saving &&
+            (static_cast<int32_t>(now - _location->getNextSleep()) >= 0 ||
+             !_location->waitingTimeSync());
+        // Copy the position before the receiver goes to sleep as well.
+        if (ready_to_sleep || static_cast<int32_t>(now - _next_gps_update) >= 0) {
+          if (_location->hasValidFix()) {
+            node_lat = static_cast<double>(_location->getLatitude()) / 1000000.;
+            node_lon = static_cast<double>(_location->getLongitude()) / 1000000.;
+            node_altitude = static_cast<double>(_location->getAltitude()) / 1000.;
+            MESH_DEBUG_PRINTLN("lat %f lon %f alt %f", node_lat, node_lon, node_altitude);
+          }
+          _next_gps_update = now + gps_update_interval_sec * 1000U;
+        }
+        if (ready_to_sleep) sleep_gps();
+      }
+    } else {
+      // turned off (CLI, App, end of "gps once"): the provider has stopped the receiver
+      gps_wake = false;
     }
-  } else if (gps_wake) {
-    stop_gps();
   }
   #endif
   #if ENV_INCLUDE_BME680_BSEC

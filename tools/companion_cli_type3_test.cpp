@@ -3,6 +3,7 @@
 #include "CompanionFrameValidation.h"
 #include "RemoteCli.h"
 #include <helpers/TxtDataHelpers.h>
+#include <helpers/UTF8Helpers.h>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -364,7 +365,12 @@ int main() {
       std::string("ab|\xc0\xaf"), std::string("a!|reboot"), std::string("ab|"), std::string("ab|x|y")}) {
     MyMesh mesh; mesh.contacts[0].flags = 0x10; const unsigned before = command_executions;
     receive(mesh, TXT_TYPE_CLI_COMMAND, false, command);
-    assert(response(mesh).find("Error:") != std::string::npos && command_executions == before);
+    // Upstream 1.19 BaseChatMesh drops invalid UTF-8 and non-zero bytes after the
+    // terminator before any CLI parsing: no reply, nothing executed.
+    const bool dropped_by_core = command.find('\0') != std::string::npos ||
+                                 command.find('\xc0') != std::string::npos;
+    if (dropped_by_core) assert(mesh.datagrams == 0 && command_executions == before);
+    else assert(response(mesh).find("Error:") != std::string::npos && command_executions == before);
     assert(mesh.contacts[0].remote_cli_timestamp == 0); ++cases;
   }
   {

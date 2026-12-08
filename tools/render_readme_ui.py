@@ -21,7 +21,7 @@ from simulate_smartui_ps17_qa import BoardProfile, EmbeddedRaw, Frame, T096Exact
 from test_ui_sessions_v006 import function, run_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / 'examples/companion_radio/ui-new/UITask.cpp'
+UI = ROOT / 'src/helpers/ui/companion-new/UITask.cpp'
 DRIVER = ROOT / 'src/helpers/ui/ST7735Display.cpp'
 TEXT = 'Буду к 19:00'
 

@@ -225,7 +225,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, default=ROOT / 'qa_outputs/experimental1/target_flow')
     args = parser.parse_args()
-    source = (ROOT / 'examples/companion_radio/ui-new/UITask.cpp').read_text(encoding='utf-8')
+    source = (ROOT / 'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
     constants = source[source.index('static const char* quick_reply_texts[]'):source.index('static ColorVal uiSemanticColor(')]
     start = source.index('  bool _quick_keyboard_open;', source.index('class HomeScreen'))
     fields = source[start:source.index('#endif', start)]
@@ -240,7 +240,7 @@ class Home { public:
     out.mkdir(parents=True, exist_ok=True)
     cpp = out / 'target_flow.cpp'
     cpp.write_text(body, encoding='utf-8')
-    include = ROOT / 'examples/companion_radio/ui-new'
+    include = ROOT / 'src/helpers/ui/companion-new'
     if shutil.which('g++'):
         exe = out / 'target_flow'
         subprocess.run(['g++', '-std=c++17', '-O1', '-Wall', '-Wextra', '-I', str(include), str(cpp), '-o', str(exe)], check=True)

@@ -28,7 +28,7 @@ from embedded_bitmap_fonts import EmbeddedRaw
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "qa_outputs/dev2-settings"
-UI = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+UI = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
 HEADER_TITLES = ("", "Настройки", "Система", "Выход звука", "Выход света", "Вибрация",
                  "Резонанс", "Громкость", "Управление", "Сброс ADC", "Избранное 1",
                  "Шрифт", "Тема", "Мелодия", "Часовой пояс", "Дополнительно",

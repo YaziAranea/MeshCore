@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "../../examples/companion_radio/ui-new/QuickTargetUi.h"
+#include "../../src/helpers/ui/companion-new/QuickTargetUi.h"
 
 TEST(QuickTargetUi, InitialsAreCaseInsensitiveAndEveryNameHasAGroup) {
   EXPECT_EQ(0, smartui::contactInitialGroup("Alex"));

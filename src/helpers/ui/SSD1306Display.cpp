@@ -256,7 +256,10 @@ bool SSD1306Display::begin() {
     }
   }
   ssd1306ApplyWireTimeout();
-  bool ok = display.begin(SSD1306_SWITCHCAPVCC, DISPLAY_ADDRESS, true, false) && i2c_probe(Wire, DISPLAY_ADDRESS);
+  bool ok = display.begin(SSD1306_SWITCHCAPVCC, DISPLAY_ADDRESS, true, false);
+#if !(defined(PIN_OLED_CS) && defined(PIN_OLED_DC))
+  ok = ok && i2c_probe(Wire, DISPLAY_ADDRESS);   // SPI OLEDs have no I2C address to probe
+#endif
   ssd1306ApplyWireTimeout();
   if (ok) {
     _isOn = true;

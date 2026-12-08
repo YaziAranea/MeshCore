@@ -1,5 +1,5 @@
 #include "AdcCalibrationService.h"
-#include "ui-new/BatteryShutdownPolicy.h"
+#include "../../src/helpers/ui/companion-new/BatteryShutdownPolicy.h"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>

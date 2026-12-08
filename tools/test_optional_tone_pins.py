@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / "examples/companion_radio/ui-new"
+UI = ROOT / "src/helpers/ui/companion-new"
 
 # These are hardware expectations, not values parsed from the policy header.
 # Sources are the Heltec schematic URLs documented in OptionalTonePins.h.

@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "../../examples/companion_radio/ui-new/BatteryShutdownPolicy.h"
+#include "../../src/helpers/ui/companion-new/BatteryShutdownPolicy.h"
 
 TEST(BatteryShutdownPolicy, NormalToggleSelectsNormalOrEmergencyFloor) {
   EXPECT_EQ(3200U, smartui::batteryShutdownThreshold(true, 3200, 2700));

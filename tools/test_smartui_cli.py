@@ -695,7 +695,7 @@ def type3_integration():
     base = (ROOT / "src/helpers/BaseChatMesh.cpp").read_text(encoding="utf-8")
     constants = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in (
         "src/MeshCore.h", "src/Packet.h", "src/helpers/BaseChatMesh.h",
-        "src/helpers/ContactInfo.h", "examples/companion_radio/AbstractUITask.h"))
+        "src/helpers/ContactInfo.h", "src/helpers/ui/AbstractUITask.h"))
     constants += "\n" + source + "\n" + base
     names = ("PUB_KEY_SIZE", "CIPHER_BLOCK_SIZE", "MAX_PACKET_PAYLOAD", "MAX_PATH_SIZE",
              "MAX_TEXT_LEN", "MSG_SEND_FAILED", "MSG_SEND_SENT_FLOOD", "MSG_SEND_SENT_DIRECT",

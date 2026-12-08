@@ -25,7 +25,7 @@ from simulate_wireless_paper_ps17_qa import PROFILES
 
 
 ROOT = Path(__file__).resolve().parents[1]
-UI_PATH = ROOT / "examples/companion_radio/ui-new/UITask.cpp"
+UI_PATH = ROOT / "src/helpers/ui/companion-new/UITask.cpp"
 BUILD_INFO = (ROOT / "src/helpers/SmartUiBuildInfo.h").read_text(encoding="utf-8")
 VERSION_DEFINE = re.search(r'^#define SMARTUI_VERSION\s+"([^"\n]+)"$', BUILD_INFO, re.M)
 assert VERSION_DEFINE, "missing source build version"

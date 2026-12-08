@@ -118,7 +118,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, default=ROOT/'qa_outputs/compact-menu-cleanup')
     args = parser.parse_args()
-    source = (ROOT/'examples/companion_radio/ui-new/UITask.cpp').read_text(encoding='utf-8')
+    source = (ROOT/'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
     for name, sound, extras, advanced_tone in [
             ('nrf_sound', True, True, True),
             ('promicro_sound', True, True, False),

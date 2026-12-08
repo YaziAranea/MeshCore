@@ -22,7 +22,7 @@ def function_body(source: str, signature: str) -> str:
 
 
 def marquee_parameters() -> tuple[int, int]:
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     return tuple(int(re.search(rf"#define\s+{name}\s+(\d+)", source).group(1))
                  for name in ("UI_TEXT_MARQUEE_STEP_MS", "UI_TEXT_MARQUEE_EDGE_PAUSE_STEPS"))
 
@@ -51,7 +51,7 @@ def marquee_window(text: str, width_fn, max_width: int, millis: int) -> str:
 
 def run_temporal_host(out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
-    ui = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    ui = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     e213 = (ROOT / "src/helpers/ui/E213Display.cpp").read_text(encoding="utf-8")
     config = (ROOT / "variants/heltec_wireless_paper/platformio.ini").read_text(encoding="utf-8")
     every = int(re.search(r"E213_FULL_REFRESH_EVERY=(\d+)", config).group(1))

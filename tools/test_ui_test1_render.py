@@ -153,7 +153,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = (ROOT/'examples/companion_radio/ui-new/UITask.cpp').read_text(encoding='utf-8')
+    source = (ROOT/'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
     profiles = settings.profiles()
     ops, fingerprint = recordings(source, profiles, out)
     frames, metrics, failures = {}, [], []

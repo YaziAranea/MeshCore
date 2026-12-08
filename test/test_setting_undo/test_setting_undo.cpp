@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "../../examples/companion_radio/ui-new/SettingUndo.h"
+#include "../../src/helpers/ui/companion-new/SettingUndo.h"
 
 TEST(SettingUndo, EmptyAndUnchangedDoNotSave) {
   smartui::SettingUndo undo;

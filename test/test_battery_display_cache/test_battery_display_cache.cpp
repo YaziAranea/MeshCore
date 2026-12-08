@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "../../examples/companion_radio/ui-new/BatteryDisplayCache.h"
+#include "../../src/helpers/ui/companion-new/BatteryDisplayCache.h"
 
 TEST(BatteryDisplayCache, FirstReadIsImmediateAndSharedBetweenPages) {
   smartui::BatteryDisplayCache cache;

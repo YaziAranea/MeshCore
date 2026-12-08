@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def integration():
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     tones = source[source.index("struct NotifyToneDef {"):source.index("static uint16_t uiTone8BitArpeggioFrequency(")]
     signatures = (
         "smartui::SoundPreviewResult UITask::previewSavedMelody(",
@@ -26,7 +26,7 @@ def integration():
 #include <cstring>
 #include <vector>
 #include "DeviceSettings.h"
-#include "ui-new/UiTiming.h"
+#include "../../src/helpers/ui/companion-new/UiTiming.h"
 #define PIN_MSG_TONE 13
 #define PIN_MSG_ALERT 35
 #define PIN_MSG_ALERT_INACTIVE 0

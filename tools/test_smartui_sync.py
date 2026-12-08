@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def ui_source():
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     code = harness(source)
     # Keep every existing inbox regression and extend the same production-method harness.
     extra = r'''
@@ -152,7 +152,7 @@ def ui_source():
 
 
 def battery_source():
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     code = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -231,7 +231,7 @@ def main():
         flags = ["-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror"]
         if os.environ.get("SMARTUI_TEST_SANITIZE") == "1":
             flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
-        includes = [ROOT / "examples/companion_radio", ROOT / "examples/companion_radio/ui-new", ROOT / "src"]
+        includes = [ROOT / "examples/companion_radio", ROOT / "src/helpers/ui/companion-new", ROOT / "src"]
         for suite in (ROOT / "tools/test_smartui_sync.cpp", ui, battery):
             output = folder / suite.stem
             paths = [suite, ROOT / "examples/companion_radio/SmartUiSync.cpp"]

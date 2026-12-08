@@ -35,7 +35,7 @@ FORMAT_CONFIG = {
 
 
 def factory_spiffs_sha256() -> str:
-    header = Path(__file__).resolve().parents[1] / "examples/companion_radio/ui-new/V3StorageRecovery.h"
+    header = Path(__file__).resolve().parents[1] / "src/helpers/ui/companion-new/V3StorageRecovery.h"
     source = header.read_text(encoding="utf-8")
     match = re.search(r'kV3FactorySpiffsSha256Hex\[\]\s*=\s*"([0-9a-f]{64})"\s*;', source)
     if not match:

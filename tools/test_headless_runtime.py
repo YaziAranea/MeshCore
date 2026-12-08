@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def integration():
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     code = r'''
 #include <cassert>
 #include <cstdint>
@@ -20,7 +20,7 @@ def integration():
 #include <initializer_list>
 #include "BatteryShutdownPolicy.h"
 #include "UiTiming.h"
-#include "../DeviceSettings.h"
+#include "../../../../examples/companion_radio/DeviceSettings.h"
 #define PIN_MSG_ALERT 1
 #define PIN_MSG_TONE 9
 #define PIN_BUZZER 9
@@ -453,7 +453,7 @@ int main() {
 
 
 def main():
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     code = integration()
     with tempfile.TemporaryDirectory(prefix="smartui-headless-") as directory:
         print(run_cpp(code, Path(directory), "headless_runtime"), end="")

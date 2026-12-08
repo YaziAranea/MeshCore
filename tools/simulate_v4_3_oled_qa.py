@@ -70,7 +70,7 @@ def draw_firmware_battery(oled: Oled, milli_volts: int = 4090) -> int:
 def firmware_mute_pixels(size: int) -> tuple[tuple[int, int], ...]:
     """Read the checked-in pack, never a visually similar replacement."""
     header = (Path(__file__).resolve().parents[1] /
-              "examples/companion_radio/ui-new/iconpack_v1.h").read_text(encoding="utf-8")
+              "src/helpers/ui/companion-new/iconpack_v1.h").read_text(encoding="utf-8")
     small = size < 12
     name = "iconpack_v2_small_mute" if small else "iconpack_v1_mute"
     match = re.search(rf"{name}\[\d+\] PROGMEM = \{{(.*?)\}};", header, re.S)

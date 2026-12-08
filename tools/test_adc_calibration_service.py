@@ -20,7 +20,7 @@ def scope(source, signature):
 
 def integration():
     main = (ROOT / "examples/companion_radio/main.cpp").read_text(encoding="utf-8")
-    ui = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    ui = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     nrf = (ROOT / "src/helpers/NRF52Board.cpp").read_text(encoding="utf-8")
     board = (ROOT / "src/MeshCore.h").read_text(encoding="utf-8")
     poll = scope(main, "static void serviceAdcCalibrationWindow()")

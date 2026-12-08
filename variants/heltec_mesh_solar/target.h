@@ -11,12 +11,11 @@
 #include <helpers/ExternalWatchdogManager.h>
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/ST7789Display.h>
+  #include <UITask.h>
 #endif
 
 class SolarSensorManager : public SensorManager {
-  bool gps_active = false;
   bool gps_detected = false;
-  bool gps_wake = false; // In PowerSaving, gps_active can have gps_wake true or false
   LocationProvider* _location;
 
   void start_gps();
@@ -49,6 +48,7 @@ extern SolarExternalWatchdog external_watchdog;
 
 #ifdef DISPLAY_CLASS
   extern DISPLAY_CLASS display;
+  extern UITask ui_task;
 #endif
 
 bool radio_init();

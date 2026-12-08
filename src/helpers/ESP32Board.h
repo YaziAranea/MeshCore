@@ -73,9 +73,11 @@ public:
   virtual void powerOff() override;
   virtual void enterDeepSleep(uint32_t secs) override;
 
+#ifdef P_LORA_DIO_1
   uint32_t getIRQGpio() override {
     return P_LORA_DIO_1; // default for SX1262
   }
+#endif
 
   void sleep(uint32_t secs) override {
     // Skip if not allow to sleep
@@ -90,6 +92,10 @@ public:
 
     // Set GPIO wakeup
     gpio_num_t wakeupPin = (gpio_num_t)getIRQGpio();
+    if (wakeupPin == GPIO_NUM_NC) {  // no radio IRQ pin to wake on
+      delay(1);
+      return;
+    }
 
     // Configure timer wakeup
     if (secs > 0) {
@@ -221,8 +227,11 @@ public:
   }
 };
 
-static RTC_NOINIT_ATTR uint32_t _rtc_backup_time;
-static RTC_NOINIT_ATTR uint32_t _rtc_backup_magic;
+// The time ESP32RTCClock restores after a reset, in RTC memory that a reset does
+// not clear. Defined once, in ESP32Board.cpp: the inline members below run in
+// every translation unit that uses them and must all see the same backup.
+extern uint32_t _rtc_backup_time;
+extern uint32_t _rtc_backup_magic;
 // New magic invalidates backups produced from the former hardcoded 2026 seed.
 #define RTC_BACKUP_MAGIC  0xAA55CC34
 

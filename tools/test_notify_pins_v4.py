@@ -11,7 +11,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / "examples/companion_radio/ui-new/UITask.cpp"
+UI = ROOT / "src/helpers/ui/companion-new/UITask.cpp"
 OUT = ROOT / "qa_outputs/notify-pins-v4"
 BOARDS = {
     "promicro": "ProMicro_ra62_companion_radio_ble",
@@ -77,7 +77,7 @@ def build_code(source, flags, during_tone):
     definitions += f"#define UI_IMPORTANT_NOTIFY_GPIO_DURING_TONE {during_tone}\n"
     definitions += "#define UI_TONE_BRIDGE_PAGE 0\n#define UI_TONE_8BIT_PAGE 0\n#define UI_TONE_HIGH_DRIVE_PAGE 0\n"
     definitions += "#define MSG_ALERT_ON_MILLIS 450\n#define PIN_MSG_ALERT_INACTIVE (!PIN_MSG_ALERT_ACTIVE)\n"
-    node = (ROOT / "examples/companion_radio/NodePrefs.h").read_text(encoding="utf-8")
+    node = (ROOT / "src/helpers/CompanionNodePrefs.h").read_text(encoding="utf-8")
     for line in node.splitlines():
         if line.startswith("#define NOTIFY_MODE_") or line.startswith("#define NOTIFY_TONE_COUNT"):
             definitions += line + "\n"
@@ -117,7 +117,7 @@ struct NodePrefs {
   uint8_t notify_tone_dm_id=24, notify_tone_mention_id=24, notify_tone_volume=10;
 };
 enum { UI_MSG_FLAG_NONE=0, UI_MSG_FLAG_DIRECT=1, UI_MSG_FLAG_MENTION=2, UI_MSG_FLAG_IMPORTANT=4 };
-'''+ (ROOT / "examples/companion_radio/ui-new/UiTiming.h").read_text(encoding="utf-8").replace("#pragma once", "") + helpers + tones + r'''
+'''+ (ROOT / "src/helpers/ui/companion-new/UiTiming.h").read_text(encoding="utf-8").replace("#pragma once", "") + helpers + tones + r'''
 class UITask {
 public:
   NodePrefs prefs;

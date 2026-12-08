@@ -3,11 +3,26 @@
 #include "Utils.h"
 #include "target.h"
 #include "radiolib/LoRaConfigValidation.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 namespace {
+
+// strtof() and atof() also read "nan" and "inf". A NaN cannot be refused by a
+// range check: no ordered comparison is true for it, and under -ffast-math,
+// which nRF52 builds use, the compiler may assume it never occurs and fold any
+// test on the parsed value away. So the text is checked before it is parsed:
+// after optional white space and sign, a number starts with a digit or a '.'.
+bool looksLikeANumber(const char* s) {
+  while (isspace((unsigned char)*s)) s++;
+  if (*s == '+' || *s == '-') s++;
+  return isdigit((unsigned char)*s) || *s == '.';
+}
+
 bool parseFiniteFloat(const char* text, float& value) {
+  value = 0.0f;
+  if (!looksLikeANumber(text)) return false;
   char* end;
   value = strtof(text, &end);
   // Keep the IEEE-bit check: -Ofast can remove isfinite/NaN comparisons.

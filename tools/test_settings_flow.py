@@ -31,13 +31,13 @@ def assert_bounded_ui_snapshots(source):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     assert_bounded_ui_snapshots(source)
     start = source.index("  bool handleCompactSettingsInput(char c)")
     end = source.index("\n  }\n#endif", start) + len("\n  }")
     body = source[start:end]
-    helper = (ROOT / "examples/companion_radio/ui-new/ConfirmedChoice.h").as_posix()
-    snapshot_helper = (ROOT / "examples/companion_radio/ui-new/CheckedUiSnapshot.h").as_posix()
+    helper = (ROOT / "src/helpers/ui/companion-new/ConfirmedChoice.h").as_posix()
+    snapshot_helper = (ROOT / "src/helpers/ui/companion-new/CheckedUiSnapshot.h").as_posix()
     code = r'''
 #include <stdint.h>
 #include <stdio.h>

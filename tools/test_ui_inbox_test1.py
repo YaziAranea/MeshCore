@@ -34,7 +34,7 @@ def harness(source):
 #include <cstdio>
 #include <cstring>
 #include "UiTiming.h"
-#include "../SmartUiSync.h"
+#include "../../../../examples/companion_radio/SmartUiSync.h"
 #define PUB_KEY_SIZE 32
 #define UI_UNREAD_MSG_LIMIT 4
 #define UI_UNREAD_TEXT_LEN 181
@@ -212,7 +212,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,default=ROOT/'qa_outputs/ui-inbox-test1')
     args=parser.parse_args()
-    source=(ROOT/'examples/companion_radio/ui-new/UITask.cpp').read_text(encoding='utf-8')
+    source=(ROOT/'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
     mesh=(ROOT/'examples/companion_radio/MyMesh.cpp').read_text(encoding='utf-8')
     sync=mesh[mesh.index('} else if (cmd_frame[0] == CMD_SYNC_NEXT_MESSAGE)'):mesh.index('} else if (cmd_frame[0] == CMD_SET_RADIO_PARAMS')]
     assert '_ui->msgRead(offline_queue_len, false);' in sync

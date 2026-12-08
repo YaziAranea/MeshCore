@@ -14,8 +14,8 @@ on:
       - tools/test_storage_recovery_policy.py
       - tools/test_v3_storage_recovery.py
       - examples/companion_radio/main.cpp
-      - examples/companion_radio/ui-new/V3StorageRecovery.h
-      - examples/companion_radio/ui-new/StorageRecoveryPolicy.h
+      - src/helpers/ui/companion-new/V3StorageRecovery.h
+      - src/helpers/ui/companion-new/StorageRecoveryPolicy.h
   workflow_dispatch:
 
 permissions:

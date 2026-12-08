@@ -17,7 +17,8 @@ AutoDiscoverRTCClock rtc_clock(fallback_clock);
       PIN_GPS_RX, PIN_GPS_TX, PIN_GPS_EN);
   #else
   #include <helpers/sensors/MicroNMEALocationProvider.h>
-  MicroNMEALocationProvider nmea = MicroNMEALocationProvider(Serial1, &rtc_clock);
+  NmeaGpsDriver gps_driver(Serial1);
+  MicroNMEALocationProvider nmea(gps_driver, &rtc_clock);
   #endif
   EnvironmentSensorManager sensors = EnvironmentSensorManager(nmea);
 #else
@@ -27,6 +28,7 @@ AutoDiscoverRTCClock rtc_clock(fallback_clock);
 #ifdef DISPLAY_CLASS
   DISPLAY_CLASS display;
   MomentaryButton user_btn(PIN_USER_BTN, 1000, true, true);
+  UITask ui_task(&board, &display);
 #endif
 
 bool radio_init() {
@@ -39,5 +41,4 @@ mesh::LocalIdentity radio_new_identity() {
   RadioNoiseListener rng(radio);
   return mesh::LocalIdentity(&rng);  // create new random identity
 }
-
 

@@ -168,7 +168,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,default=ROOT/'qa_outputs/ui-regressions-test1')
     args=parser.parse_args()
-    source=(ROOT/'examples/companion_radio/ui-new/UITask.cpp').read_text(encoding='utf-8')
+    source=(ROOT/'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
     for name,code in [('refresh',refresh_code(source)),('filter',filter_code(source)),('cache',cache_code(source))]:
         print(run_cpp(code,args.out.resolve(),name),end='')
 

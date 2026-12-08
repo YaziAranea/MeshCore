@@ -16,7 +16,7 @@ from test_notify_pins_v4 import board_defines
 from test_smartui_api import setting_effects_source
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = ROOT / "examples/companion_radio/ui-new"
+UI = ROOT / "src/helpers/ui/companion-new"
 
 
 def integration(flags):

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def verify_variant_maps():
     """Validate the real production nRF allowlists against their Arduino maps."""
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     checked = 0
     for macro, variant in (("HELTEC_T114", "heltec_t114"),
                            ("HELTEC_T096", "heltec_t096"),
@@ -53,7 +53,7 @@ def scope(source, signature):
 
 
 def integration():
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     pin_list = source.split("#elif defined(HELTEC_T114)\n", 1)[1].split("\n#else", 1)[0]
     return r'''
 #include <cassert>

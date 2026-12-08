@@ -280,12 +280,12 @@ def main() -> None:
     stubs = work / "stubs"
     ui.mkdir(parents=True, exist_ok=True)
     (stubs / "helpers").mkdir(parents=True, exist_ok=True)
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     render = function(source, "static void uiRenderPaperShutdownFrame(")
     shutdown = function(source, "void UITask::shutdown(")
     home_source = source[source.index("class HomeScreen"):]
     poll = function(home_source, "  void poll() override").replace(" override", "")
-    icon_source = (ROOT / "examples/companion_radio/ui-new/icons.h").read_text(encoding="utf-8")
+    icon_source = (ROOT / "src/helpers/ui/companion-new/icons.h").read_text(encoding="utf-8")
     icon_start = icon_source.index("static const uint8_t power_icon[]")
     icon = icon_source[icon_start:icon_source.index("};", icon_start) + 2]
     # Scope guards complement executable scenarios: ordinary idle clock and

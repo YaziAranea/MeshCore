@@ -10,7 +10,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,default=ROOT/'qa_outputs/ui-battery-test1')
     args=parser.parse_args()
-    source=(ROOT/'examples/companion_radio/ui-new/UITask.cpp').read_text(encoding='utf-8')
+    source=(ROOT/'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
     loop=source[source.index('void UITask::loop()'):source.index('void UITask::messageTransferState(')]
     block=loop[loop.rindex('#if defined(AUTO_SHUTDOWN_MILLIVOLTS)'):loop.rindex('#endif')+6]
     code=r'''

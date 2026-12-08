@@ -20,7 +20,7 @@ import subprocess
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
-UI = "examples/companion_radio/ui-new/"
+UI = "src/helpers/ui/companion-new/"
 BASE = "09586456692b3634b141ee99bed7173a11f782c1"
 
 

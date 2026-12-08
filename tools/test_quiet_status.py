@@ -24,7 +24,7 @@ def main():
         ink = glyph_ink_bounds(frame.font.raw.glyph("H"))
         metrics.add((frame.font.logical_height, int(ink[1] / frame.board.scale_y),
                      math.ceil((ink[3] - ink[1]) / frame.board.scale_y)))
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     assert '"тихо"' not in source.lower(), "Text mute status returned to firmware"
     start = source.index("static int drawUiMuteStatusIcon(")
     body = source[start:source.index("\n}", start) + 2]

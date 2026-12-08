@@ -21,13 +21,13 @@ import simulate_dev2_settings as settings
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "qa_outputs/connection-ui-v005"
-UI_PATH = ROOT / "examples/companion_radio/ui-new/UITask.cpp"
-HEADER_PATH = ROOT / "examples/companion_radio/ui-new/UITask.h"
-POLICY_PATH = ROOT / "examples/companion_radio/ui-new/ConnectionUiPolicy.h"
+UI_PATH = ROOT / "src/helpers/ui/companion-new/UITask.cpp"
+HEADER_PATH = ROOT / "src/helpers/ui/companion-new/UITask.h"
+POLICY_PATH = ROOT / "src/helpers/ui/companion-new/ConnectionUiPolicy.h"
 
 
 def compile_policy() -> int:
-    code = f'''#include "../../examples/companion_radio/ui-new/ConnectionUiPolicy.h"
+    code = f'''#include "../../src/helpers/ui/companion-new/ConnectionUiPolicy.h"
 #include <cassert>
 #include <cstdio>
 int main() {{
@@ -117,7 +117,7 @@ def source_contract() -> int:
     header = HEADER_PATH.read_text(encoding="utf-8")
     checks = (
         '#include "ConnectionUiPolicy.h"',
-        '#include "../ConnectionController.h"',
+        '#include "../../../../examples/companion_radio/ConnectionController.h"',
         'return "Подключение";',
         'smartui::companionModeName(_task->getCompanionStatus().selected)',
         'renderConnectionHeader(display, "Подключение", "Выбрать")',
@@ -214,7 +214,7 @@ def actual_connection_recordings(profiles):
         "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
         "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
     )
-    helper = "../../../examples/companion_radio/ui-new/ConnectionUiPolicy.h"
+    helper = "../../../src/helpers/ui/companion-new/ConnectionUiPolicy.h"
     code = f'''#include <cstdint>
 #include <cstdio>
 #include <cstdlib>

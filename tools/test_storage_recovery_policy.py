@@ -12,7 +12,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER_DIR = ROOT / "examples/companion_radio/ui-new"
+HEADER_DIR = ROOT / "src/helpers/ui/companion-new"
 SOURCE = r'''
 #include <stdint.h>
 #include <stdio.h>

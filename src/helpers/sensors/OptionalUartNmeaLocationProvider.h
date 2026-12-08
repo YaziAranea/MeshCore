@@ -166,7 +166,10 @@ public:
       startRate();
     }
   }
-  bool isEnabled() override { return _enabled; }
+  bool isActive() override { return _enabled; }
+  // Restart time qualification from fresh samples, as before the base syncTime()
+  // stopped calling reset().
+  void syncTime() override { reset(); _time_sync_needed = true; }
   bool supportsInputStatus() const override { return true; }
   bool hasRecentInput() const override {
     return _enabled && _input_seen && static_cast<uint32_t>(millis() - _last_input) < INPUT_TIMEOUT_MS;
@@ -188,6 +191,6 @@ public:
   void sendSentence(const char* sentence) override {
     if (_enabled) MicroNMEA::sendSentence(_serial, sentence);
   }
-  void setPinEn(int enable) override { if (!_enabled) _en = enable; }
-  int getPinEn() override { return _en; }
+  void setPinEn(int enable) { if (!_enabled) _en = enable; }
+  int getPinEn() const { return _en; }
 };

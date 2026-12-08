@@ -17,7 +17,7 @@ from package_smartui_release import ESP_ENVS, NRF_ENVS
 from test_ui_sessions_v006 import function, run_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
-UI_PATH = ROOT / "examples/companion_radio/ui-new/UITask.cpp"
+UI_PATH = ROOT / "src/helpers/ui/companion-new/UITask.cpp"
 
 
 def resolved_profiles(include_headless=False):
@@ -119,7 +119,7 @@ def test_code(source, flags):
 #include <cstdint>
 #include <set>
 #include "UiTiming.h"
-#include "../ConnectionTypes.h"
+#include "../../../../examples/companion_radio/ConnectionTypes.h"
 uint32_t now=100;
 uint32_t millis() { return now; }
 unsigned checks=0, failures=0;

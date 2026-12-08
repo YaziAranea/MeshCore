@@ -17,7 +17,8 @@ def prefs_code():
     start = mesh.index("  // sanitise bad pref values")
     normalization = mesh[start:mesh.index("  _prefs.airtime_factor = constrain", start)]
     header = (ROOT / "examples/companion_radio/MyMesh.h").read_text(encoding="utf-8")
-    save = function(header, "bool savePrefs()").replace("bool savePrefs()", "bool MyMesh::savePrefs()", 1)
+    save = function(header, "bool savePrefs() override").replace(
+        "bool savePrefs() override", "bool MyMesh::savePrefs()", 1)
     return source_code().split("int main()", 1)[0] + r'''
 #include "helpers/radiolib/LoRaConfigValidation.h"
 template <typename T, typename L, typename H> T constrain(T value, L low, H high) {
@@ -292,7 +293,9 @@ def main():
             source = Path(directory) / (name + ".cpp")
             output = Path(directory) / name
             source.write_text(code, encoding="utf-8")
-            flags = ["-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-sign-compare", "-Wno-implicit-fallthrough"] + extra
+            # CompanionNodePrefs.h (1.19) pulls the core Mesh headers via CommonGpsPrefs.h;
+            # their pre-existing member-order warnings are not what this test checks.
+            flags = ["-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-sign-compare", "-Wno-implicit-fallthrough", "-Wno-reorder"] + extra
             if os.environ.get("SMARTUI_TEST_SANITIZE") == "1":
                 flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]
             for include in (ROOT, ROOT / "src", ROOT / "test/mocks"):

@@ -27,7 +27,7 @@ def run_cpp(code, out, name):
     out.mkdir(parents=True, exist_ok=True)
     cpp = out / (name + '.cpp')
     cpp.write_text(code, encoding='utf-8')
-    include = ROOT / 'examples/companion_radio/ui-new'
+    include = ROOT / 'src/helpers/ui/companion-new'
     if shutil.which('g++'):
         exe = out / name
         subprocess.run(['g++', '-std=c++17', '-O1', '-Wall', '-Wextra', '-I', str(include),
@@ -198,7 +198,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,default=ROOT/'qa_outputs/ui-v006')
     args=parser.parse_args()
-    source=(ROOT/'examples/companion_radio/ui-new/UITask.cpp').read_text(encoding='utf-8')
+    source=(ROOT/'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
     assert 'the_mesh.sendQuickReply(' not in source
     assert 'HomePage::ABOUT' in source.split('static const uint8_t advanced_pages[]',1)[1].split('};',1)[0]
     assert 'if (_page == HomePage::ABOUT) skip_chrome = true;' in source

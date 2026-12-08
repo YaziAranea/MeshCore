@@ -20,7 +20,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="smartui-promicro-adc-") as directory:
         output = Path(directory) / "promicro_adc_cache_test"
         # Execute the actual menu bounds and clamp, without compiling display hardware.
-        ui = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+        ui = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
         bounds = ui[ui.index("#ifndef UI_ADC_MULTIPLIER_MIN"):ui.index("#if UI_HAS_JOYSTICK", ui.index("#ifndef UI_ADC_MULTIPLIER_MIN"))]
         start = ui.index("  float clampAdcMultiplier(float value) const {")
         clamp = ui[start:ui.index("\n  }", start) + len("\n  }")]

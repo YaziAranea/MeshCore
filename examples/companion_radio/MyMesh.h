@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 #include <Mesh.h>
-#include "AbstractUITask.h"
+#include <helpers/ui/AbstractUITask.h>
 #include "SmartUiCli.h"
 #include "RemoteCli.h"
 
@@ -10,11 +10,11 @@
 #define FIRMWARE_VER_CODE 14
 
 #ifndef FIRMWARE_BUILD_DATE
-#define FIRMWARE_BUILD_DATE "15 Oct 2026"
+#define FIRMWARE_BUILD_DATE "3 Dec 2026"
 #endif
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "v1.18.0"
+#define FIRMWARE_VERSION "v1.19.0"
 #endif
 
 #ifndef UI_PHONE_GPS
@@ -30,7 +30,7 @@
 #endif
 
 #include "DataStore.h"
-#include "NodePrefs.h"
+#include <helpers/CompanionNodePrefs.h>
 
 #include <RTClib.h>
 #include <helpers/ArduinoHelpers.h>
@@ -92,6 +92,7 @@
 
 #include <helpers/BaseChatMesh.h>
 #include <helpers/TransportKeyStore.h>
+#include <helpers/MeshEventListener.h>
 
 /* -------------------------------------------------------------------------------------- */
 
@@ -175,22 +176,6 @@ struct LinkTestStatus {
 
 class MyMesh : public BaseChatMesh, public DataStoreHost {
 public:
-  class Listener {
-  public:
-    virtual void onMessageRecv(mesh::Packet*, const ContactInfo&, uint8_t, uint32_t, const char*) { }
-    virtual void onChannelMessageRecv(mesh::Packet*, ChannelDetails&, const char*) { }
-    virtual void onQueueSizeChanged(int) { }
-    virtual void onDiscoveredContact(ContactInfo&, bool, uint8_t, const uint8_t*) { }
-    virtual void onControlDataRecv(const mesh::Packet*) { }
-    virtual void onChannelDataRecv(mesh::Packet*, const mesh::GroupChannel&, uint16_t, const uint8_t*, size_t) { }
-    virtual void onACKRecv(uint32_t) { }
-    virtual uint8_t onUnhandledRequest(const ContactInfo&, uint32_t, const uint8_t*, uint8_t, uint8_t*) { return 0; }
-    virtual bool onUnhandledResponse(const ContactInfo&, uint32_t, const uint8_t*, uint8_t) { return false; }
-    virtual void onTraceRecv(mesh::Packet*, uint32_t, uint32_t, uint8_t, const uint8_t*, const uint8_t*, uint8_t) { }
-    virtual void onRawDataRecv(mesh::Packet*) { }
-    virtual ~Listener() { }
-  };
-
   MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMeshTables &tables, DataStore& store, AbstractUITask* ui=NULL);
 
   // Returns false when identity storage or radio startup fails. Callers must
@@ -198,9 +183,10 @@ public:
   bool begin(bool has_display);
   bool isRadioStartupError() const { return _radio_startup_error; }
   void startInterface(BaseSerialInterface &serial);
-  // Extensions only. SmartUI's richer UI hooks remain separate to avoid
+  // Generic event listener (stock 1.19 UIs, extensions). SmartUI's richer UI
+  // hooks remain separate (_ui) and its listener hooks are no-ops, avoiding
   // duplicate messages, notifications and unread-generation transitions.
-  void setListener(Listener* listener) { _listener = listener; }
+  void setListener(MeshEventListener* listener) { _listener = listener; }
 
   const char *getNodeName();
   NodePrefs *getNodePrefs();
@@ -271,7 +257,7 @@ public:
   // Compatibility wrappers for older UI implementations that still use list ordinals.
   bool sendQuickReplyToChannel(uint16_t list_idx, const char* text);
   bool sendQuickReplyToContact(uint16_t list_idx, const char* text);
-  void enterCLIRescue();
+  void enterCLIRescue() override;
 
   int  getRecentlyHeard(AdvertPath dest[], int max_num);
   int  getRecentNetworkStatus(NetworkStatusEntry dest[], int max_num,
@@ -350,7 +336,7 @@ protected:
   }
 
 public:
-  bool savePrefs() {
+  bool savePrefs() override {
     _prefs.node_lat = isPhoneGpsEnabled() ? 0.0 : sensors.node_lat;
     _prefs.node_lon = isPhoneGpsEnabled() ? 0.0 : sensors.node_lon;
     if (!_store->savePrefs(_prefs)) return false;
@@ -409,11 +395,14 @@ public:
 
 #if ENV_INCLUDE_GPS == 1
   void applyGpsPrefs() {
-    sensors.setSettingValue("gps",
-      (_prefs.gps_source == GPS_SOURCE_HW && _prefs.gps_enabled) ? "1" : "0");
-    char interval_str[12];  // Max: 24 hours = 86400 seconds (5 digits + null)
-    sprintf(interval_str, "%u", _prefs.gps_interval);
-    sensors.setSettingValue("gps_interval", interval_str);
+    if (sensors.getSettingByKey("gps_interval") != nullptr) {
+      char interval[11];
+      snprintf(interval, sizeof(interval), "%lu", (unsigned long)_prefs.gps_interval);
+      sensors.setSettingValue("gps_interval", interval);
+    }
+    _prefs.getGpsPrefs()->apply(sensors);
+    // SmartUI phone GPS source: the receiver stays off whatever gps_enabled says.
+    if (_prefs.gps_source != GPS_SOURCE_HW) sensors.setSettingValue("gps", "0");
   }
 #endif
 
@@ -473,7 +462,7 @@ private:
   uint32_t pending_req;   // pending _BINARY_REQ
   BaseSerialInterface *_serial;
   AbstractUITask* _ui;
-  Listener* _listener = nullptr;
+  MeshEventListener* _listener = nullptr;
 
   ContactsIterator _iter;
   uint32_t _iter_filter_since;

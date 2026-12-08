@@ -31,6 +31,10 @@ def source_code():
 #include <cstdio>
 #include <vector>
 #include "helpers/sensors/LPPDataHelpers.h"
+#ifndef PI
+#define PI 3.14159265358979323846
+#endif
+#include "helpers/GPSLocHelper.h"
 using std::abs;
 using std::isnan;
 ''' + constants + r'''
@@ -40,10 +44,12 @@ bool acceptsDatagram(uint8_t type, size_t data_len) {
   return true;
 }
 constexpr int TELEM_CHANNEL_SELF = 1;
-constexpr int PERM_ACL_ROLE_MASK = 3, PERM_ACL_READ_ONLY = 1, PERM_ACL_ADMIN = 3;
+constexpr int PERM_ACL_ROLE_MASK = 3, PERM_ACL_GUEST = 0, PERM_ACL_READ_ONLY = 1, PERM_ACL_ADMIN = 3;
+constexpr uint8_t TELEM_PERM_LOCATION = 0x02;
 struct ClientInfo {
   struct { uint8_t pub_key[32]{}; } id;
   uint8_t permissions = 3;
+  bool shared_login = false;
   struct { struct {
     uint32_t push_tag = 55, expiry_timestamp = 0;
     uint16_t scope_region_id = 0;
@@ -94,10 +100,14 @@ int main() {
   assert(validTelemDeltas(delta, sizeof(delta)));
   const uint8_t unknown[] = {1, 255, 0};
   const uint8_t negative[] = {1, LPP_TEMPERATURE, 255, 255};
-  const uint8_t vector[] = {1, LPP_GPS, 0,0,0,0,0,0,0,0,0};
+  // 1.19 movement alert: an LPP_GPS slot carrying an unsigned distance threshold.
+  const uint8_t movement[] = {1, LPP_GPS, 0,0,0,0,0,0,0,0,0};
+  const uint8_t short_movement[] = {1, LPP_GPS, 0,0,0,0,0,0,0,0};
+  (void)copyTelemWithoutGPS;  // used by the push loop, not by the extracted methods
   assert(!validTelemDeltas(unknown, sizeof(unknown)));
   assert(!validTelemDeltas(negative, sizeof(negative)));
-  assert(!validTelemDeltas(vector, sizeof(vector)));
+  assert(validTelemDeltas(movement, sizeof(movement)));
+  assert(!validTelemDeltas(short_movement, sizeof(short_movement)));
   for (size_t size = 0; size < sizeof(delta); ++size) {
     std::vector<uint8_t> short_data(delta, delta + size);
     bool valid = validTelemDeltas(short_data.data(), short_data.size());

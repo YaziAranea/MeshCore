@@ -227,6 +227,7 @@ def main():
 #define STATE_INT_READY 16
 #define RADIOLIB_ERR_NONE 0
 #define RADIOLIB_ERR_UNSUPPORTED -1
+#define RADIOLIB_ERR_LORA_HEADER_DAMAGED -24
 #define NUM_NOISE_FLOOR_SAMPLES 64
 #define NF_CALIB_SETTLE_MS 20
 #define NF_CALIB_MAX_SAMPLE_ATTEMPTS 256
@@ -278,6 +279,7 @@ struct Radio {
   bool supportsAgcMaintenance()const{return supported;}
   bool isChipBusy(){return busy;}
   bool isPacketReady(){return true;}
+  bool lastRxHadCRC(){return true;}
   bool isReceivingPacket(){return packet;}
   void stopReceiveDutyCycle(){_rx_ps_armed=false;}
   void idle(){state=STATE_IDLE;}

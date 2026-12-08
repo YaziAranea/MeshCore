@@ -20,8 +20,9 @@ protected:
   uint8_t      next_available_channel = TELEM_CHANNEL_SELF + 1;
 
   bool     gps_detected = false;
-  bool     gps_active = false;
-  bool     gps_wake = false;  // In PowerSaving, gps_active can have gps_wake true or false
+  // The GPS setting (user intent) is _location->isGpsOn(). In PowerSaving a GPS that is
+  // on is awake (gps_wake) or asleep between wake windows.
+  bool     gps_wake = false;
   uint32_t gps_update_interval_sec = 1;
   uint32_t _next_gps_update = 0;
 
@@ -29,11 +30,9 @@ protected:
   LocationProvider* _location;
   void start_gps();
   void stop_gps();
+  void wake_gps();
+  void sleep_gps();
   void initBasicGPS();
-  #ifdef RAK_BOARD
-  void rakGPSInit();
-  bool gpsIsAwake(uint8_t ioPin);
-  #endif
   #endif
 
 public:

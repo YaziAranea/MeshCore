@@ -23,7 +23,7 @@ class HelperPackageTests(unittest.TestCase):
             self.assertTrue(target.is_file(), f"Broken repository README link: {link}")
 
     def test_public_melody_names_match_the_production_order(self):
-        source = (helper.ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+        source = (helper.ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
         tones = source.split("static const NotifyToneDef notify_tones[] = {", 1)[1].split("};", 1)[0]
         expected = re.findall(r'\{"([^"]+)"', tones)
         app = (helper.SOURCE / "app.js").read_text(encoding="utf-8")

@@ -415,7 +415,7 @@ int main() {
 
 def tone_bridge_source():
     """Use the production shared bridge operation with recording pins/store."""
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     declarations = r'''
 #include "DeviceSettings.h"
 #include <cassert>

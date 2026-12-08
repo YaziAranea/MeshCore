@@ -344,7 +344,7 @@ public:
     _public = addChannel("Public", PUBLIC_GROUP_PSK); // pre-configure Andy's public channel
   }
 
-  void savePrefs() {
+  bool savePrefs() override {
 #if defined(NRF52_PLATFORM)
     _fs->remove("/node_prefs");
     File file = _fs->open("/node_prefs", FILE_O_WRITE);
@@ -353,10 +353,10 @@ public:
 #else
     File file = _fs->open("/node_prefs", "w", true);
 #endif
-    if (file) {
-      file.write((const uint8_t *)&_prefs, sizeof(_prefs));
-      file.close();
-    }
+    if (!file) return false;
+    const bool ok = file.write((const uint8_t *)&_prefs, sizeof(_prefs)) == sizeof(_prefs);
+    file.close();
+    return ok;
   }
 
   void showWelcome() {

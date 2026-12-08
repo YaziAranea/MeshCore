@@ -20,7 +20,7 @@ BOARDS = (
 
 
 def integration(board, alert, selectable):
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     helpers = source[source.index("#ifndef UI_NOTIFY_ALLOW_RISKY_PINS"):
                      source.index("static uint8_t uiNextNotifyMode")]
     tones = source[source.index("struct NotifyToneDef {"):
@@ -53,7 +53,7 @@ def integration(board, alert, selectable):
 #include <string>
 #include <vector>
 #define UI_OPTIONAL_NOTIFY_TONE 1
-#include "../DeviceSettings.h"
+#include "../../../../examples/companion_radio/DeviceSettings.h"
 #include "UiTiming.h"
 #include "OptionalTonePins.h"
 #define PIN_MSG_TONE -1
@@ -248,7 +248,7 @@ def main():
 
 def scheduling_policy(paper):
     """Exercise the actual whole UI loop, with deterministic output stubs."""
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     code = headless_integration().split("\nint main() {", 1)[0]
     if not paper:
         code = code.replace("#define HELTEC_WIRELESS_PAPER 1", "")
@@ -297,7 +297,7 @@ int main() {
 
 
 def verify_display_wiring():
-    source = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     loop = scope(source, "void UITask::loop()")
     guard = "if (_display != NULL && _display->isOn() && !shouldDeferPaperDisplay())"
     frame = scope(loop, guard)

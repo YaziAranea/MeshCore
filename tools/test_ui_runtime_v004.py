@@ -12,8 +12,8 @@ from test_notify_pins_v4 import ROOT, run_cpp
 from simulate_oled_128x64 import Oled, STYLES
 
 
-UI = ROOT / "examples/companion_radio/ui-new/UITask.cpp"
-UI_H = ROOT / "examples/companion_radio/ui-new/UITask.h"
+UI = ROOT / "src/helpers/ui/companion-new/UITask.cpp"
+UI_H = ROOT / "src/helpers/ui/companion-new/UITask.h"
 OUT = ROOT / "qa_outputs/ui-runtime-v004"
 
 
@@ -30,10 +30,10 @@ def require(block: str, *tokens: str) -> int:
 
 
 def helper_harness(source: str) -> str:
-    adc = (ROOT / "examples/companion_radio/ui-new/AdcCalibrationUi.h").read_text(
+    adc = (ROOT / "src/helpers/ui/companion-new/AdcCalibrationUi.h").read_text(
         encoding="utf-8"
     ).replace("#pragma once", "")
-    timing = (ROOT / "examples/companion_radio/ui-new/UiTiming.h").read_text(
+    timing = (ROOT / "src/helpers/ui/companion-new/UiTiming.h").read_text(
         encoding="utf-8"
     ).replace("#pragma once", "")
     pin_gate = section(source, "static bool isNotifyGpioPinBlockedByBuild", "static int getNextNotifyGpioPin")

@@ -121,7 +121,7 @@ def source_code():
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#include "examples/companion_radio/NodePrefs.h"
+#include "src/helpers/CompanionNodePrefs.h"
 #include "Utils.h"
 #include "helpers/ConfigSerializer.cpp"
 #include "helpers/DynamicConfigSerializer.cpp"
@@ -200,7 +200,10 @@ def main():
             raise RuntimeError("Host C++ compiler required; no skipped test success")
         args = build + ["-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
                         "-Wno-unused-parameter", "-Wno-sign-compare",
-                        "-Wno-implicit-fallthrough"]
+                        "-Wno-implicit-fallthrough",
+                        # CompanionNodePrefs.h (1.19) pulls the core Mesh headers via
+                        # CommonGpsPrefs.h; their member-order warnings are out of scope.
+                        "-Wno-reorder"]
         for include in includes:
             args += ["-I", convert(include)]
         args += [convert(source), "-o", convert(output)]

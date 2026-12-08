@@ -58,7 +58,7 @@ def configuration_checks():
     assert board["build"]["arduino"]["memory_type"] == "qio_opi"
     assert board["build"]["psram_type"] == "opi" and board["upload"]["flash_size"] == "16MB"
     assert board["build"]["arduino"]["partitions"] == "default_16MB.csv"
-    ui = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
+    ui = (ROOT / "src/helpers/ui/companion-new/UITask.cpp").read_text(encoding="utf-8")
     pins = re.search(r"#elif defined\(HELTEC_V4_R8_OLED\).*?notify_gpio_pins\[\] = \{([^}]+)\}", ui, re.S)[1]
     assert set(map(int, re.findall(r"\d+", pins))) == {46, 4, 6, 15, 16, 47, 48}
     base = (ROOT / "src/helpers/ESP32Board.cpp").read_text()

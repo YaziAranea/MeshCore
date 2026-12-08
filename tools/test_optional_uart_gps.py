@@ -72,7 +72,7 @@ struct Uart : Stream {
   void end(){CHECK(started);started=false;++ends; input.clear();}
   void setPins(int r,int t){rx=r;tx=t;}
   void begin(uint32_t b){CHECK(!started);started=true;rates.push_back(b);}
-  bool available(){return !input.empty();}
+  int available(){return (int)input.size();}
   int read(){++reads; char c=input.front();input.pop_front();return c;}
   void feed(std::string s){for(char c:s) input.push_back(c);}
 };
@@ -88,7 +88,7 @@ static std::string rmc(unsigned sec=0,const char* date="230926",const char* stat
 int main(){
   Uart u;mesh::RTCClock clock;
   OptionalUartNmeaLocationProvider<Uart> gps(u,&clock,3,4,5);
-  CHECK(!gps.isEnabled());CHECK(!gps.isValid());CHECK(u.rates.empty());
+  CHECK(!gps.isActive());CHECK(!gps.isValid());CHECK(u.rates.empty());
   gps.stop();CHECK(u.rates.empty());CHECK(!gps.hasRecentInput());
   gps.begin();CHECK(u.rx==3 && u.tx==4);CHECK(gps.getBaudRate()==9600);
   CHECK(u.ends==0);
@@ -106,7 +106,7 @@ int main(){
   now_ms+=10001;gps.loop();CHECK(!gps.hasRecentInput());CHECK(!gps.isValid());
   CHECK(gps.getTimestamp()==0);
   now_ms+=2400;gps.loop();CHECK(gps.getBaudRate()==115200);
-  gps.stop();CHECK(!gps.isValid());CHECK(!gps.isEnabled());CHECK(gps.getBaudRate()==0);
+  gps.stop();CHECK(!gps.isValid());CHECK(!gps.isActive());CHECK(gps.getBaudRate()==0);
   gps.begin();gps.syncTime();
   for(unsigned i=0;i<4;++i){now_ms+=1000;u.feed(rmc(i,"310226"));gps.loop();}
   CHECK(clock.writes==1);CHECK(gps.getTimestamp()==0);
@@ -147,7 +147,7 @@ def main():
         folder=Path(tmp)
         for name,source in [('Arduino.h',ARDUINO),('Mesh.h',MESH),('RTClib.h',RTC),('test.cpp',SOURCE)]:
             (folder/name).write_text(source,encoding='utf-8')
-        paths=[folder,ROOT/'src',LIB,ROOT/'examples/companion_radio/ui-new']
+        paths=[folder,ROOT/'src',LIB,ROOT/'src/helpers/ui/companion-new']
         flags=['-std=c++11','-Wall','-Wextra','-O2']
         if shutil.which('g++'):
             inc=[v for p in paths for v in ['-I',str(p)]]

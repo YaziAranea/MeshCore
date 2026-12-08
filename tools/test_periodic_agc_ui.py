@@ -194,7 +194,7 @@ def prefs_code():
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#include "examples/companion_radio/NodePrefs.h"
+#include "src/helpers/CompanionNodePrefs.h"
 #include "Utils.h"
 #include "helpers/ConfigSerializer.cpp"
 #include "helpers/DynamicConfigSerializer.cpp"
@@ -263,7 +263,7 @@ def main():
     parser.add_argument('--out', type=Path, default=ROOT/'qa_outputs/periodic-agc-ui')
     args = parser.parse_args()
     out = args.out.resolve()
-    source = (ROOT/'examples/companion_radio/ui-new/UITask.cpp').read_text(encoding='utf-8')
+    source = (ROOT/'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
     print(run_cpp(transaction_code(source), out, 'agc_transaction'), end='')
     print(run_prefs(prefs_code(), out), end='')
     for sound in (False, True):

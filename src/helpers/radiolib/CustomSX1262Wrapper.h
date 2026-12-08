@@ -54,6 +54,11 @@ public:
     return true;
   }
 
+  bool lastRxHadCRC() override {
+    bool crc = true;
+    ((CustomSX1262 *)_radio)->getLoRaRxHeaderInfo(NULL, &crc);
+    return crc;
+  }
   bool isReceivingPacket() override {
     if (agcOwnsHardware()) return false;
     // While duty-cycling, BUSY marks the sleep phase: probing IRQ flags over
@@ -196,6 +201,7 @@ protected:
   }
 
 public:
+  bool supportsRxBoostedGain() const override { return true; }
   bool setRxBoostedGainMode(bool en) override {
     prepareForRadioConfig();
     return ((CustomSX1262 *)_radio)->setRxBoostedGainMode(en) == RADIOLIB_ERR_NONE;

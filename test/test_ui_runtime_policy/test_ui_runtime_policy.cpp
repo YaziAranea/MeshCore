@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "../../examples/companion_radio/ui-new/UiTiming.h"
-#include "../../examples/companion_radio/ui-new/ClockUptime.h"
-#include "../../examples/companion_radio/ui-new/AdcCalibrationUi.h"
+#include "../../src/helpers/ui/companion-new/UiTiming.h"
+#include "../../src/helpers/ui/companion-new/ClockUptime.h"
+#include "../../src/helpers/ui/companion-new/AdcCalibrationUi.h"
 #include "../../src/helpers/AdcCalibration.h"
 #include "../../src/helpers/RTCClockQuality.h"
 

@@ -1274,7 +1274,7 @@ def pattern8_image(rows: tuple[str, ...]) -> Image.Image:
 
 
 def source_legacy_bytes() -> dict[str, list[int]]:
-    source = (ROOT / "examples" / "companion_radio" / "ui-new" / "icons.h").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "helpers" / "ui" / "companion-new" / "icons.h").read_text(encoding="utf-8")
     result = {}
     pattern = re.compile(r"static const uint8_t\s+(\w+)\s*\[\]\s*=\s*\{([^{}]+)\};", re.MULTILINE)
     for symbol, body in pattern.findall(source):
@@ -1315,7 +1315,7 @@ def firmware_xbm8(kind: str) -> list[int]:
 
 
 def export_firmware_header():
-    path = ROOT / "examples" / "companion_radio" / "ui-new" / "iconpack_v1.h"
+    path = ROOT / "src" / "helpers" / "ui" / "companion-new" / "iconpack_v1.h"
     lines = [
         "#pragma once",
         "",
@@ -1671,9 +1671,9 @@ def draw_hardware_catalog():
 
 def legacy_icon_masks() -> dict[str, Image.Image]:
     source = (
-        (ROOT / "examples" / "companion_radio" / "ui-new" / "icons.h").read_text(encoding="utf-8")
+        (ROOT / "src" / "helpers" / "ui" / "companion-new" / "icons.h").read_text(encoding="utf-8")
         + "\n"
-        + (ROOT / "examples" / "companion_radio" / "ui-new" / "iconpack_v1.h").read_text(encoding="utf-8")
+        + (ROOT / "src" / "helpers" / "ui" / "companion-new" / "iconpack_v1.h").read_text(encoding="utf-8")
     )
     arrays = {}
     pattern = re.compile(
