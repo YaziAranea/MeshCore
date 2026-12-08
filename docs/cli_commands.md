@@ -376,6 +376,24 @@ Refer to the node's manual for the correct settings to use.
 
 ---
 
+#### View or change LoRa FEM LNA gating during RX power saving
+**Usage:**
+- `get radio.fem.rxps`
+- `set radio.fem.rxps <state>`
+
+**Parameters:**
+- `state`: `on`|`off`
+
+**Default:** `on` for repeater, room server and sensor firmware; the prefs field is new and older `/prefs.json` files keep that default.
+
+**Notes:**
+- While the MCU is in light sleep and the SX1262 sleeps between RXPS windows, the ULP co-processor mirrors the radio BUSY line onto the FEM CTX pin, so the external LNA is bypassed while the radio cannot receive anyway.
+- `get radio.fem.rxps` reports the setting, any inactive reason, and the number of successful light sleeps in which the ULP drove the LNA bypass pin. The counter resets at boot.
+- Supported in room server and non-bridge repeater builds for Heltec V4.3, V4.3 R8, and Wireless Tracker V2. Other builds and boards return `Error: unsupported`.
+- Gating requires the external LNA enabled (`radio.fem.rxgain on`), radio RX power saving armed, and MCU power saving enabled after the startup delay.
+
+---
+
 #### View or change RX power saving
 **Usage:**
 - `get radio.rxps`
@@ -429,8 +447,9 @@ it follows from the timer condition below. Three constraints are applied on top,
 all of them measured rather than assumed:
 
 - **Sleep floor.** The driver subtracts the sleep-to-RX transition (`tcxoDelay + 1000 us`) from the requested sleep before writing the register. Below that the arm call fails outright; just above it the SX1262 arms with no error and then detects no preambles at all. Levels whose own sleep falls under the floor are raised to it, and collapse onto the same timing as a result. If even the floor would break preamble capture - a short symbol leaves no room between the two - the level is rejected with `ERROR: RXPS does not fit this SF/BW with preamble <n>` rather than silently falling back to continuous RX.
-- **Timer condition.** Semtech requires `Tpreamble + Theader <= 2 * rxPeriod + sleepPeriod`, because the radio restarts its receive timer with that value when it detects a preamble. Guarded levels `1`-`8` satisfy it; `overdrive` and `riskyWorkingMax` deliberately do not. When it is broken, an SX1262 usually still receives normally, but isolated `rxPeriod` register values one tick wide lose most of the packets they have already latched, and nothing in the value predicts which. LR11x0 has always enforced an equivalent rule in its driver.
-- **Register granularity.** Both radio families program the duty cycle in 15.625 us ticks and truncate on the way in, so the reported periods are snapped to whole ticks and are the ones the hardware actually runs.
+- **Timer condition.** Semtech requires `Tpreamble + Theader <= 2 * rxPeriod + sleepPeriod`, because the radio restarts its receive timer with that value when it detects a preamble. Guarded levels `1`-`8` satisfy it; `overdrive` and `riskyWorkingMax` deliberately do not. LR11x0 has always enforced an equivalent rule in its driver.
+- **SX1262 post-preamble timer.** Measured SX1262 chips do not reload the datasheet's `2*R+S` after a preamble; the reload follows the register value of `R` (`S + 2*(R & 0xFFFF) + ((R & 63) << 18)`). When arming, the SX1262 driver therefore moves the receive window to an `R` with `R % 64 = 1` (or 2 when needed), which keeps a 32-symbol sender's header covered for every level and for manual timings. Levels `1`-`9` round the window down by at most 63 ticks, level `10` and manual timings round up, so `erx` is usually shown on SX1262. A symbol timeout of 96 symbols ends a reception shortly after a false preamble instead of keeping RX on for the whole post-preamble timer.
+- **Register granularity.** The calculator uses the SX1262's 15.625 us ticks and truncates on the way in, so the reported periods are snapped to whole ticks. LR1110 converts them separately to its native 1/32768 s ticks.
 
 **`overdrive` (level 9):**
 
@@ -446,12 +465,9 @@ stated envelope - rather than as a warning that it drops packets. It does not.
 | 16 symbols | 44.4% | 49.7% (SF8) - 56.6% (SF6) | 5.3 - 12.2 pp |
 
 Both figures are dimensionless in symbols, so they hold at any spreading factor.
-The sleep floor and tick rounding still apply, and the receive window is moved
-one tick if it lands on a register value measured to misbehave. That list of
-values is not exhaustive, which is the whole of the residual risk: levels
-`1`-`8` are safe on any register value, `overdrive` is safe on every value that
-has been measured. It is a text-CLI setting only and is never selected by
-companion firmware.
+The sleep floor and tick rounding still apply; on SX1262 the post-preamble
+timer adjustment above keeps the header covered. It is a text-CLI setting only
+and is never selected by companion firmware.
 
 **`riskyWorkingMax` (level 10):**
 
@@ -486,10 +502,12 @@ OK - on,level=5,preamble=16,rx=49485,sleep=22750
 `get radio.rxps` reports:
 
 ```text
-desired=<on|off>,effective=<armed|continuous>,supported=<yes|no>,
-level=<0-10>[(overdrive)|(riskyWorkingMax)][,catch=<symbols>],preamble=<0|16|32>,rx=<us>,sleep=<us>,
-err=<RadioLib error>,fail=<count>[,erx=<us>,eslp=<us>]
+desired=<on|off>,effective=<armed|continuous>,supported=<yes|no>,err=<error>,fail=<count>,
+level=<0-10>[(overdrive)|(riskyWorkingMax)][,catch=<symbols>],preamble=<0|16|32>,rx=<us>,sleep=<us>
+[,erx=<us>,eslp=<us>]
 ```
+
+- `err` is the last RadioLib error, or `-10001` when the saved RXPS timing does not fit the current SF/BW; the radio then stays in continuous RX while the saved setting is kept, and RXPS resumes once the radio settings fit again.
 
 - `desired` is the saved user setting.
 - `level=9(overdrive)` and `level=10(riskyWorkingMax)` mark profiles that run outside the datasheet timer condition. Any other level is guarded.
@@ -497,7 +515,7 @@ err=<RadioLib error>,fail=<count>[,erx=<us>,eslp=<us>]
 - `effective=armed` means receive duty-cycle is active.
 - `effective=continuous` means RXPS is disabled, unsupported, or the last arm attempt fell back to continuous RX.
 - `fail` counts failed arm operations; each one falls back to continuous RX. `clear stats` resets both this total and the consecutive-failure backoff, granting three fresh arm attempts.
-- `erx` and `eslp` appear only when the driver had to clamp the requested periods, and report the effective periods after driver clamping. On LR1110 the RX window is stretched when `2*rx + sleep` would not cover the extended period Semtech requires, so the real duty cycle can be less economical than `rx`/`sleep` suggest.
+- `erx` and `eslp` appear only when the driver changed the requested periods, and report the effective periods: LR1110 extends `rx` to meet its timer, and SX1262 adjusts `rx` for its measured post-preamble timer, so they are usually present there. On LR1110 the RX window is stretched when `2*rx + sleep` would not cover the extended period Semtech requires, so the real duty cycle can be less economical than `rx`/`sleep` suggest.
 - RXPS is currently supported by the SX1262 and LR1110 wrappers. Other radios remain in continuous RX and reject attempts to enable RXPS.
 - There is intentionally no RXPS watchdog, watchdog command, or periodic recovery. Recovery is limited to the immediate continuous-RX fallback after an arm error. After 3 consecutive arm failures the node stops retrying on every RX restart and stays in continuous RX until the RXPS configuration is set again or `clear stats` grants a fresh set of attempts.
 - On boards with a host-controlled RXEN pin, the RF switch is held in receive mode for the whole duty cycle (otherwise the node would be deaf). An external LNA on that pin therefore stays biased during the sleep windows, so the real power saving is smaller than the `rx`/`sleep` ratio implies.

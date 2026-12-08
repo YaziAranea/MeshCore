@@ -643,6 +643,14 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     } else {
       strcpy(reply, "Error: state must be on or off");
     }
+  } else if (memcmp(config, "radio.fem.rxps ", 15) == 0) {
+    // The FEM RXPS gate lives in the board variant; it stores its state in the
+    // radio prefs through the dynamic key store.
+    if (_board->handleCommand(command, sender_timestamp, reply)) {
+      if (_prefs->isDirty()) savePrefs();
+    } else {
+      strcpy(reply, "Error: unsupported");
+    }
   } else if (memcmp(config, "radio.rxps ", 11) == 0) {
     if (RXPowerSavingCLI::set(&config[11], _prefs->sf, _prefs->bw, &_prefs->rxps,
                               _rxps_control, reply, 160)) {
@@ -911,6 +919,10 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
       strcpy(reply, "Error: unsupported");
     } else {
       sprintf(reply, "> %s", _board->isLoRaFemPaGainEnabled() ? "on" : "off");
+    }
+  } else if (strcmp(config, "radio.fem.rxps") == 0) {
+    if (!_board->handleCommand(command, sender_timestamp, reply)) {
+      strcpy(reply, "Error: unsupported");
     }
   } else if (memcmp(config, "radio.rxps", 10) == 0 &&
              (config[10] == 0 || config[10] == ' ')) {

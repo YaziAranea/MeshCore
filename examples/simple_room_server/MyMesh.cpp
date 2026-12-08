@@ -695,6 +695,9 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.radio_fem_rxgain = 1;
   _prefs.radio_fem_txgain = 0;
 
+  // FEM RXPS defaults
+  _prefs.radio_fem_rxps = 1;
+
   next_post_idx = 0;
   next_client_idx = 0;
   next_push = 0;

@@ -546,6 +546,8 @@ static void applyCompanionRxPowerSaving(uint8_t sf, float bw) {
   // keep sleeping in windows sized for SF11, missing every preamble.
   uint32_t rx_us = 0;
   uint32_t sleep_us = 0;
+  // The driver rounds level windows differently from manual ones (SX1262).
+  control->setRxPowerSavingLevel(RX_POWERSAVING_BALANCED_LEVEL);
   bool ok = calcRxPowerSavingLevel(RX_POWERSAVING_BALANCED_LEVEL, sf, bw,
                                    RX_POWERSAVING_PROFILE_PREAMBLE, &rx_us, &sleep_us,
                                    rxPowerSavingCaptureCost(control),
@@ -1538,6 +1540,9 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 #endif
 #endif
   _prefs.powersaving_enabled = 1; // Power Saving enabled by default
+
+  // FEM RXPS defaults
+  // _prefs.radio_fem_rxps = 1; // Coming soon
 }
 
 bool MyMesh::begin(bool has_display) {

@@ -13,18 +13,14 @@ static RxPowerSavingControl* getRxPowerSavingControl() {
 }
 
 static void applyRxPowerSavingConfig(NodePrefs& prefs, uint8_t sf, float bw) {
-  RxPowerSavingControl* control = getRxPowerSavingControl();
-  normalizeRxPowerSavingConfig(&prefs.rxps, sf, bw, rxPowerSavingCaptureCost(control),
-                               rxPowerSavingTransition(control));
-  bool ok = control != nullptr
-      ? control->setRxPowerSaving(
-            prefs.rxps.enabled != 0, prefs.rxps.rx_us, prefs.rxps.sleep_us)
-      : prefs.rxps.enabled == 0;
-  MESH_DEBUG_PRINTLN("RX Power Saving: desired=%s, rx=%lu, sleep=%lu, %s",
-                     prefs.rxps.enabled ? "on" : "off",
+  // Normalizes the stored config, passes the level to the driver and falls the
+  // radio back to continuous RX when the timing does not fit this SF/BW.
+  bool ok = applyRxPowerSavingConfig(&prefs.rxps, sf, bw, getRxPowerSavingControl());
+  MESH_DEBUG_PRINTLN("RX Power Saving: desired=%s, level=%u, rx=%lu, sleep=%lu, %s",
+                     prefs.rxps.enabled ? "on" : "off", (unsigned)prefs.rxps.level,
                      (unsigned long)prefs.rxps.rx_us,
                      (unsigned long)prefs.rxps.sleep_us,
-                     ok ? "accepted" : "unsupported");
+                     ok ? "accepted" : "unsupported or invalid timing");
 }
 
 /* ------------------------------ Config -------------------------------- */
@@ -1104,6 +1100,9 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
 #endif
   _prefs.radio_fem_rxgain = 1;
   _prefs.radio_fem_txgain = 0;
+
+  // FEM RXPS defaults
+  _prefs.radio_fem_rxps = 1;
 
   pending_discover_tag = 0;
   pending_discover_until = 0;

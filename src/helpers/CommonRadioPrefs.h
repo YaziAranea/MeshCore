@@ -62,3 +62,16 @@ public:
   bool setByKey(const char* key, const char* value) override;   // for dynamic key/value access
   bool getByKey(const char* key, char* value, size_t max_len) override;
 };
+
+// Radio prefs that also store the FEM LNA gate used while RXPS sleeps
+// (radio.fem.rxps). The board reads and writes it through the dynamic key
+// "fem_rxps".
+class FemRxpsRadioPrefs : public CommonRadioPrefs {
+protected:
+  virtual uint8_t getFEMRxps() const = 0;
+  virtual void setFEMRxps(uint8_t on) = 0;
+
+public:
+  bool getByKey(const char* key, char* value, size_t max_len) override;
+  bool setByKey(const char* key, const char* value) override;
+};

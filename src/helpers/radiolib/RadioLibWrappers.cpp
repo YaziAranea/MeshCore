@@ -245,8 +245,12 @@ void RadioLibWrapper::loop() {
   noiseFloorCalibCheck();
 
   if (state == STATE_RX && _num_floor_samples < NUM_NOISE_FLOOR_SAMPLES) {
-    if (!_rx_ps_armed && !(_nf_calib_active && (long)(millis() - _nf_sample_from) < 0) &&
-        !isReceivingPacket()) {
+    // RSSI read right after an RX (re)start is not valid yet; skip samples until
+    // the settle window stamped by startReceiveMode() has passed. The check
+    // is bounded so a stale stamp cannot cause a long sampling pause.
+    unsigned long settle_left = _nf_sample_from - millis();
+    bool settling = settle_left != 0 && settle_left <= NF_CALIB_SETTLE_MS;
+    if (!_rx_ps_armed && !settling && !isReceivingPacket()) {
       sampleNoiseFloorOnce();
     }
   } else if (publishNoiseFloor()) {
@@ -278,15 +282,20 @@ int16_t RadioLibWrapper::startReceiveMode() {
   if (_rx_ps_armed) stopReceiveDutyCycle();
   if (!_rx_ps_enabled || _nf_calib_active) {
     _rx_ps_armed = false;
-    _rx_ps_last_error = RADIOLIB_ERR_NONE;
-    return _radio->startReceive();
+    const int16_t err = startContinuousReceive();
+    if (err == RADIOLIB_ERR_NONE) _nf_sample_from = millis() + NF_CALIB_SETTLE_MS;
+    _rx_ps_last_error = err;
+    return err;
   }
 
   if (!_rx_ps_arm_retry.canAttempt()) {
     // arming has failed repeatedly; stop paying for a doomed SPI round-trip on
     // every RX restart. A config change (setRxPowerSaving) re-enables retries.
     _rx_ps_armed = false;
-    return _radio->startReceive();
+    const int16_t err = startContinuousReceive();
+    if (err == RADIOLIB_ERR_NONE) _nf_sample_from = millis() + NF_CALIB_SETTLE_MS;
+    else _rx_ps_last_error = err;
+    return err;
   }
 
   const RadioLibIrqFlags_t irq_flags =
@@ -317,8 +326,10 @@ int16_t RadioLibWrapper::startReceiveMode() {
   n_rx_ps_arm_failures++;
   _rx_ps_arm_retry.recordFailure();
   MESH_DEBUG_PRINTLN("RadioLibWrapper: startReceiveDutyCycle(%d), continuous RX fallback", err);
-  int16_t fallback_err = _radio->startReceive();
-  if (fallback_err != RADIOLIB_ERR_NONE) _rx_ps_last_error = fallback_err;
+  stopDutyCycleHardware();
+  int16_t fallback_err = startContinuousReceive();
+  if (fallback_err == RADIOLIB_ERR_NONE) _nf_sample_from = millis() + NF_CALIB_SETTLE_MS;
+  else _rx_ps_last_error = fallback_err;
   return fallback_err;
 }
 
@@ -344,7 +355,15 @@ void RadioLibWrapper::prepareForRadioConfig() {
 }
 
 bool RadioLibWrapper::setRxPowerSaving(bool enabled, uint32_t rx_us, uint32_t sleep_us) {
-  if (!isValidRxPowerSavingPeriod(rx_us) || !isValidRxPowerSavingPeriod(sleep_us)) return false;
+  if (enabled && (!isValidRxPowerSavingPeriod(rx_us) || !isValidRxPowerSavingPeriod(sleep_us))) {
+    // Stand the duty cycle down instead of leaving it armed with timings that
+    // belong to a previous SF/BW.
+    abortAgcMaintenanceForRadioChange();
+    _rx_ps_enabled = false;
+    _rx_ps_last_error = RX_POWERSAVING_ERR_TIMING;
+    requestRestartRecv();
+    return false;
+  }
   if (enabled && !supportsRxPowerSaving()) return false;
 
   abortAgcMaintenanceForRadioChange();
@@ -362,7 +381,7 @@ RxPowerSavingStatus RadioLibWrapper::getRxPowerSavingStatus() const {
   RxPowerSavingStatus status;
   status.supported = supportsRxPowerSaving();
   status.armed = _rx_ps_armed;
-  status.last_error = _rx_ps_last_error;
+  status.last_error = _rx_ps_config_error ? RX_POWERSAVING_ERR_TIMING : _rx_ps_last_error;
   status.arm_failures = n_rx_ps_arm_failures;
   status.effective_rx_us = _rx_ps_eff_rx_us;
   status.effective_sleep_us = _rx_ps_eff_sleep_us;

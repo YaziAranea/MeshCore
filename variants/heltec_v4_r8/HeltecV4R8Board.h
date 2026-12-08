@@ -5,6 +5,7 @@
 #include <helpers/ESP32Board.h>
 #include <helpers/AdcCalibration.h>
 #include <helpers/RefCountedDigitalPin.h>
+#include <helpers/esp32/FemRxpsGate.h>
 #include "LoRaFEMControl.h"
 
 #ifndef ADC_MULTIPLIER
@@ -12,6 +13,8 @@
 #endif
 
 class HeltecV4R8Board : public ESP32Board {
+  FemRxpsGate fem_rxps_gate{P_LORA_BUSY, P_LORA_KCT8103L_PA_CTX};
+
 protected:
   float adc_mult = ADC_MULTIPLIER;
 
@@ -22,6 +25,13 @@ public:
   HeltecV4R8Board() : periph_power(PIN_VEXT_EN, PIN_VEXT_EN_ACTIVE) { }
 
   void begin();
+  void attachDynamicPrefs(KeyValueStore* prefs);
+  bool handleCommand(const char* command, uint32_t sender_timestamp, char* reply) override;
+
+  FemRxpsGate& femRxpsGate() { return fem_rxps_gate; }
+
+  void onBeforeLightSleep() override;
+  void onAfterLightSleep(bool slept) override;
   void onBeforeTransmit(void) override;
   void onAfterTransmit(void) override;
   void shutdownPeripherals() override;

@@ -6,6 +6,7 @@ void HeltecTrackerV2Board::begin() {
     pinMode(PIN_ADC_CTRL, OUTPUT);
     digitalWrite(PIN_ADC_CTRL, LOW); // Initially inactive
 
+    fem_rxps_gate.begin();
     loRaFEMControl.init();
 
     esp_reset_reason_t reason = esp_reset_reason();
@@ -84,4 +85,22 @@ void HeltecTrackerV2Board::begin() {
 
   bool HeltecTrackerV2Board::isLoRaFemLnaEnabled() const {
     return loRaFEMControl.isLNAEnabled();
+  }
+
+  void HeltecTrackerV2Board::attachDynamicPrefs(KeyValueStore* prefs) {
+    // The FEM LNA state is restored by the caller; only the RXPS gate reads here.
+    fem_rxps_gate.attachPrefs(prefs);
+  }
+
+  void HeltecTrackerV2Board::onBeforeLightSleep() {
+    fem_rxps_gate.beforeSleep(loRaFEMControl.isLnaCanControl(), isLoRaFemLnaEnabled());
+  }
+
+  void HeltecTrackerV2Board::onAfterLightSleep(bool slept) {
+    fem_rxps_gate.afterSleep(slept);
+  }
+
+  bool HeltecTrackerV2Board::handleCommand(const char* command, uint32_t sender_timestamp, char* reply) {
+    (void)sender_timestamp;
+    return fem_rxps_gate.handleCommand(command, reply, loRaFEMControl.isLnaCanControl(), isLoRaFemLnaEnabled());
   }

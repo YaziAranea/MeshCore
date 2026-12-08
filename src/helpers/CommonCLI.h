@@ -81,9 +81,10 @@ public:
   uint8_t cad_enabled = 0;      // hardware Channel Activity Detection before TX (boolean)
   uint8_t extra_sf[4];
   RxPowerSavingConfig rxps;
+  uint8_t radio_fem_rxps = 0;   // PowerSaving variant, FEM RXPS
 
 private:
-  class RadioPrefs : public CommonRadioPrefs {
+  class RadioPrefs : public FemRxpsRadioPrefs {
     NodePrefs* _parent;
   protected:
     void structure() override {
@@ -109,9 +110,18 @@ private:
       def("rxps_sleep_us", _parent->rxps.sleep_us);
       def("rxps_level", _parent->rxps.level);
       def("rxps_preamble", _parent->rxps.preamble);
+      def("fem_rxps", _parent->radio_fem_rxps);   // appended: older files keep the default
     }
   public:
     RadioPrefs(NodePrefs* parent) : _parent(parent) { }
+    // The FEM RXPS gate reports when MCU power saving keeps it idle.
+    bool getByKey(const char* key, char* value, size_t max_len) override {
+      if (strcmp(key, "pwr_sav_en") == 0) {
+        snprintf(value, max_len, "%u", _parent->powersaving_enabled ? 1u : 0u);
+        return true;
+      }
+      return FemRxpsRadioPrefs::getByKey(key, value, max_len);
+    }
     // CommonRadioPrefs interface
     float getFreq() const override { return _parent->freq; }
     void setFreq(float f) override { _parent->freq = f; markDirty(); }
@@ -147,6 +157,8 @@ private:
     void setFEMRxGain(uint8_t g) override { _parent->radio_fem_rxgain = g; markDirty(); }
     uint8_t getFEMTxGain() const override { return _parent->radio_fem_txgain; }
     void setFEMTxGain(uint8_t g) override { _parent->radio_fem_txgain = g; markDirty(); }
+    uint8_t getFEMRxps() const override { return _parent->radio_fem_rxps; }
+    void setFEMRxps(uint8_t on) override { _parent->radio_fem_rxps = on; markDirty(); }
   };
   RadioPrefs radio;
 

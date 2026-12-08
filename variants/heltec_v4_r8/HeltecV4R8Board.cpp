@@ -11,6 +11,7 @@ void HeltecV4R8Board::begin() {
   periph_power.begin();
   periph_power.claim();  // R8 VEXT also feeds the LoRa antenna boost rail.
 
+  fem_rxps_gate.begin();
   loRaFEMControl.init();
 
 #ifdef PIN_TOUCH_RST
@@ -39,9 +40,27 @@ void HeltecV4R8Board::onBeforeTransmit(void) {
   loRaFEMControl.setTxModeEnable();
 }
 
+void HeltecV4R8Board::onBeforeLightSleep() {
+  fem_rxps_gate.beforeSleep(loRaFEMControl.isLnaCanControl(), isLoRaFemLnaEnabled());
+}
+
+void HeltecV4R8Board::onAfterLightSleep(bool slept) {
+  fem_rxps_gate.afterSleep(slept);
+}
+
 void HeltecV4R8Board::onAfterTransmit(void) {
   digitalWrite(P_LORA_TX_LED, LOW);
   loRaFEMControl.setRxModeEnable();
+}
+
+void HeltecV4R8Board::attachDynamicPrefs(KeyValueStore* prefs) {
+  // The FEM LNA state is restored by the caller; only the RXPS gate reads here.
+  fem_rxps_gate.attachPrefs(prefs);
+}
+
+bool HeltecV4R8Board::handleCommand(const char* command, uint32_t sender_timestamp, char* reply) {
+  (void)sender_timestamp;
+  return fem_rxps_gate.handleCommand(command, reply, loRaFEMControl.isLnaCanControl(), isLoRaFemLnaEnabled());
 }
 
 void HeltecV4R8Board::shutdownPeripherals() {
