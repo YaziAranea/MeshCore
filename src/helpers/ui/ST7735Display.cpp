@@ -552,8 +552,14 @@ void ST7735Display::turnOn() {
     // Restore GPIOs
     pinMode(PIN_TFT_CS, OUTPUT);
     pinMode(PIN_TFT_DC, OUTPUT);
+#if defined(HELTEC_TRACKER_V2)
+    // Restore the ESP32-S3 SPI routing of the TFT clock and MOSI before the panel reset.
+    spiAttachSCK(_spi->bus(), PIN_TFT_SCL);
+    spiAttachMOSI(_spi->bus(), PIN_TFT_SDA);
+#else
     pinMode(PIN_TFT_SDA, OUTPUT);
     pinMode(PIN_TFT_SCL, OUTPUT);
+#endif
     pinMode(PIN_TFT_RST, OUTPUT);
     pinMode(PIN_TFT_LEDA_CTL, OUTPUT);
 
@@ -577,8 +583,15 @@ void ST7735Display::turnOff() {
     // Prevent back-powering to save 3.5mA (from 12.6 down to 9.1mA)
     pinMode(PIN_TFT_CS, INPUT);
     pinMode(PIN_TFT_DC, INPUT);
+#if defined(HELTEC_TRACKER_V2)
+    // Tracker V2: disconnect the ESP32-S3 SPI clock and MOSI outputs, so all TFT
+    // signals are high-impedance before the peripheral supply is released.
+    spiDetachSCK(_spi->bus(), PIN_TFT_SCL);
+    spiDetachMOSI(_spi->bus(), PIN_TFT_SDA);
+#else
     pinMode(PIN_TFT_SDA, INPUT);
     pinMode(PIN_TFT_SCL, INPUT);
+#endif
     pinMode(PIN_TFT_RST, INPUT);
     pinMode(PIN_TFT_LEDA_CTL, INPUT);
 

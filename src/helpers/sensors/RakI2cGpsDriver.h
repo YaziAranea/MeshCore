@@ -61,7 +61,9 @@ public:
 
     void begin() override {
         if (!_detected) return;
-#ifndef RAK_3401
+        // RAK3401 battery variant: WB_IO2 powers the PA, never toggle it.
+        // The 5V variant may switch the GPS rail (PowerSaving variant).
+#if !defined(RAK_3401) || defined(VARIANT_5V)
         pinMode(_powerPin, OUTPUT);
         digitalWrite(_powerPin, HIGH);
 #endif
@@ -72,7 +74,7 @@ public:
 
     void stop() override {
         if (_detected) {
-#ifndef RAK_3401
+#if !defined(RAK_3401) || defined(VARIANT_5V)
             pinMode(_powerPin, OUTPUT);
             digitalWrite(_powerPin, LOW);
 #endif

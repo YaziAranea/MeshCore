@@ -30,7 +30,15 @@ AutoDiscoverRTCClock rtc_clock(fallback_clock);
 #if ENV_INCLUDE_GPS
   #include <helpers/sensors/RakLocationProvider.h>
   RakI2cGpsDriver gps_driver;
+  #ifdef VARIANT_5V
+  // PowerSaving variant: on the RAK3401 5V variant WB_IO2 does not feed the PA, so
+  // `gps off`, periodic mode and PowerSaving may cut the serial GPS power (3V3_S rail,
+  // shared with the other slot modules). Never on the battery variant: it kills LoRa TX.
+  RefCountedDigitalPin gps_rail(WB_IO2);
+  RakLocationProvider location(gps_driver, &rtc_clock, Serial1, &gps_rail);
+  #else
   RakLocationProvider location(gps_driver, &rtc_clock);
+  #endif
   EnvironmentSensorManager sensors(location);
 #else
   EnvironmentSensorManager sensors;
