@@ -70,6 +70,9 @@ ARDUINO = r'''
 #pragma once
 #include <stdint.h>
 #include <cassert>
+#include <cstdio>
+#include <cstring>
+#define MESH_DEBUG_PRINTLN(...)
 #define HIGH 1
 #define LOW 0
 #define OUTPUT 1
@@ -96,6 +99,59 @@ inline void gpio_hold_en(int pin) { assert(pin==40);assert(peripherals_stopped);
 inline void gpio_deep_sleep_hold_dis() { deep_hold=false; }
 inline void gpio_deep_sleep_hold_en() { deep_hold=true; }
 void stopPeripherals();
+inline uint32_t micros() {
+  static uint32_t tick=0;
+  // The host has no ULP to acknowledge the stop flag.
+  return tick+=1000;
+}
+'''
+
+RTC_IO = r'''
+#pragma once
+#include <Arduino.h>
+constexpr int RTC_GPIO_MODE_INPUT_ONLY=1, RTC_GPIO_MODE_OUTPUT_ONLY=2;
+extern int rtc_modes[22];
+inline uint32_t rtc_io_number_get(int pin) { assert(pin>=0 && pin<=21);return pin; }
+inline void rtc_gpio_init(int pin) { assert(pin>=0 && pin<=21);rtc_modes[pin]=0; }
+inline void rtc_gpio_set_direction(int pin,int mode) { rtc_modes[pin]=mode; }
+inline void rtc_gpio_set_level(int pin,int level) { digitalWrite(pin,level); }
+'''
+
+SLEEP = r'''
+#pragma once
+#include <Arduino.h>
+constexpr int ESP_PD_DOMAIN_RTC_PERIPH=0, ESP_PD_DOMAIN_RTC_SLOW_MEM=1;
+constexpr int ESP_PD_OPTION_ON=1, ESP_PD_OPTION_AUTO=0;
+extern int rtc_power[2];
+inline void esp_sleep_pd_config(int domain,int option) { rtc_power[domain]=option; }
+'''
+
+ULP_COMMON = r'''
+#pragma once
+#include <Arduino.h>
+extern uint32_t rtc_slow_mem[0x800];
+#define RTC_SLOW_MEM rtc_slow_mem
+constexpr int ESP_OK=0;
+extern unsigned ulp_started, ulp_stopped, ulp_entry;
+inline void ulp_timer_stop() { ++ulp_stopped; }
+inline void ulp_set_wakeup_period(int slot,int interval) { assert(slot==0 && interval==100); }
+inline int ulp_run(unsigned entry) { ++ulp_started;ulp_entry=entry;return ESP_OK; }
+'''
+
+# ULP opcodes are built for the ESP32-S3; the host verifies the surrounding
+# production setup and teardown, not the execution or encoding of that program.
+ULP_INSTRUCTIONS = r'''
+#pragma once
+#include <stdint.h>
+using ulp_insn_t=uint32_t;
+#define I_MOVI(...) 1u
+#define I_LD(...) 2u
+#define I_BL(...) 3u
+#define I_RD_REG(reg,low,high) ((void)(low),(void)(high),4u)
+#define I_WR_REG(reg,low,high,value) ((void)(low),(void)(high),5u)
+#define I_ST(...) 6u
+#define I_BXI(...) 7u
+#define I_HALT(...) 8u
 '''
 
 BASE = r'''
@@ -107,6 +163,9 @@ protected:
 public:
   virtual ~ESP32Board()=default;
   void begin() { digitalWrite(46,LOW); }
+  virtual void onBeforeLightSleep() {}
+  virtual void onAfterLightSleep(bool) {}
+  virtual bool handleCommand(const char*, uint32_t, char*) { return false; }
   virtual void onBeforeTransmit() {}
   virtual void onAfterTransmit() {}
   virtual void shutdownPeripherals() { stopPeripherals(); }
@@ -125,8 +184,15 @@ HARNESS = r'''
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+#include <esp_sleep.h>
 int pins[49]={};bool held[49]={},board_leds=false,deep_hold=false,peripherals_stopped=false;
 uint32_t adc_raw=800;int adc_resolution=0,reset_reason=0;
+int rtc_modes[22]={},rtc_power[2]={};
+uint32_t rtc_slow_mem[0x800]={};
+extern int _rtc_force_slow_end __attribute__((alias("rtc_slow_mem")));
+unsigned ulp_started=0,ulp_stopped=0,ulp_entry=0;
+bool rxps_armed=false;
+bool isRxpsArmed() { return rxps_armed; }
 HeltecV4R8Board* current=nullptr;
 bool meshcoreBoardLedsEnabled() { return board_leds; }
 void meshcoreSetBoardLedsEnabled(bool enabled) { board_leds=enabled; }
@@ -150,6 +216,24 @@ int main() {
   assert(!board.isLoRaFemLnaEnabled() && pins[5]==HIGH);
 #else
   assert(board.isLoRaFemLnaEnabled() && pins[5]==LOW);
+#endif
+  assert(ulp_stopped==1 && ulp_started==0); // clear previous ULP state on startup
+  board.femRxpsGate().setArmedProbe(isRxpsArmed);
+  board.onBeforeLightSleep();
+  assert(ulp_started==0); // never arm without RXPS
+  rxps_armed=true;
+  board.onBeforeLightSleep();
+#if RADIO_FEM_RXGAIN == 0
+  assert(ulp_started==0); // an LNA-disabled build does not need the ULP
+#else
+  assert(ulp_started==1 && ulp_entry==0x780 && rtc_slow_mem[0x7FC]==1);
+  assert(rtc_modes[13]==RTC_GPIO_MODE_INPUT_ONLY && rtc_modes[5]==RTC_GPIO_MODE_OUTPUT_ONLY);
+  assert(rtc_power[0]==ESP_PD_OPTION_ON && rtc_power[1]==ESP_PD_OPTION_ON);
+  board.onBeforeLightSleep();
+  assert(ulp_started==1); // no duplicate setup while active
+  board.onAfterLightSleep(true);
+  assert(ulp_stopped==2 && rtc_slow_mem[0x7FC]==0 && pins[5]==LOW);
+  assert(rtc_power[0]==ESP_PD_OPTION_AUTO && rtc_power[1]==ESP_PD_OPTION_AUTO);
 #endif
   assert(board.setLoRaFemLnaEnabled(false) && !board.isLoRaFemLnaEnabled() && pins[5]==HIGH);
   board.onBeforeTransmit();assert(pins[46]==LOW && pins[5]==HIGH);
@@ -176,7 +260,7 @@ int main() {
   HeltecV4R8Board rebooted;current=&rebooted;rebooted.begin();
   assert(pins[40]==LOW && pins[7]==HIGH && pins[2]==HIGH);
   assert(!held[40] && !held[7] && !held[2] && !deep_hold);
-  puts("PASS actual R8 board: LED gate, LNA, ADC, awake/display-off rail, shutdown, held-pin wake");
+  puts("PASS actual R8 board: LED gate, LNA/RXPS gate, ADC, awake/display-off rail, shutdown, held-pin wake");
 }
 '''
 
@@ -209,15 +293,27 @@ def main():
         board = folder / "board"
         (board / "driver").mkdir(parents=True)
         (board / "helpers").mkdir()
+        (board / "soc").mkdir()
+        (board / "esp32s3").mkdir()
         (board / "Arduino.h").write_text(ARDUINO)
         (board / "helpers/ESP32Board.h").write_text(BASE)
-        for filename in ("driver/gpio.h", "driver/rtc_io.h", "esp_sleep.h"):
-            (board / filename).write_text('#include "Arduino.h"\n')
+        for filename, contents in {
+            "sdkconfig.h": "#define CONFIG_IDF_TARGET_ESP32S3 1\n",
+            "MeshCore.h": '#include "Arduino.h"\n',
+            "driver/gpio.h": '#include "Arduino.h"\n',
+            "soc/rtc_io_reg.h": "#pragma once\n#define RTC_GPIO_IN_NEXT_S 0\n"
+                                "#define RTC_GPIO_OUT_DATA_W1TS_S 0\n#define RTC_GPIO_OUT_DATA_W1TC_S 0\n",
+            "driver/rtc_io.h": RTC_IO,
+            "esp_sleep.h": SLEEP,
+            "ulp_common.h": ULP_COMMON,
+            "esp32s3/ulp.h": ULP_INSTRUCTIONS,
+        }.items():
+            (board / filename).write_text(contents)
         (board / "main.cpp").write_text(HARNESS)
         variant = ROOT / "variants/heltec_v4_r8"
         defines = ("HELTEC_V4_R8_OLED=1", "PIN_VEXT_EN=40", "PIN_VEXT_EN_ACTIVE=LOW",
                    "P_LORA_TX_LED=46", "P_LORA_PA_POWER=7", "P_LORA_KCT8103L_PA_CSD=2",
-                   "P_LORA_KCT8103L_PA_CTX=5", "P_LORA_DIO_1=14", "P_LORA_NSS=8",
+                   "P_LORA_KCT8103L_PA_CTX=5", "P_LORA_DIO_1=14", "P_LORA_NSS=8", "P_LORA_BUSY=13",
                    "PIN_VBAT_READ=1", "ADC_MULTIPLIER=5.0715f")
         for lna in (0, 1):
             print(build_run(folder, f"board-{lna}", [board / "main.cpp", variant / "HeltecV4R8Board.cpp",

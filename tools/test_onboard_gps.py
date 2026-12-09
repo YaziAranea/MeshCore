@@ -64,15 +64,7 @@ extern TestUart Serial1;
 
 MESH = r'''#pragma once
 #include <Arduino.h>
-#define MESH_DEBUG_PRINTLN(...) do {} while(0)
-#define POWERSAVING_DEBUG_PRINTLN(...) do {} while(0)
-namespace mesh { class RTCClock {
-public:
-  unsigned writes=0;
-  uint32_t value=0;
-  void setCurrentTime(uint32_t t) {++writes;value=t;}
-  uint32_t getCurrentTime() {return value;}
-}; }
+#include <MeshCore.h>
 '''
 
 RTC = r'''#pragma once
@@ -85,6 +77,12 @@ public:
     struct tm date={};date.tm_year=y-1900;date.tm_mon=m-1;date.tm_mday=d;
     date.tm_hour=h;date.tm_min=min;date.tm_sec=s;
     value=static_cast<uint32_t>(timegm(&date));
+  }
+  DateTime(const char* date,const char* time) {
+    struct tm fields={};
+    strptime(date,"%b %d %Y",&fields);
+    strptime(time,"%H:%M:%S",&fields);
+    value=static_cast<uint32_t>(timegm(&fields));
   }
   uint32_t unixtime() const {return value;}
 };
@@ -120,6 +118,15 @@ unsigned pin_writes[64]={};
 TestUart Serial1;
 TwoWire Wire;
 void LocationProvider::sendSentence(const char*) {}
+
+// Stub the hardware clock, not the production RTC interface used by the drivers.
+class TestClock final : public mesh::RTCClock {
+public:
+  unsigned writes=0;
+  uint32_t value=0;
+  void setCurrentTime(uint32_t t) override {++writes;value=t;}
+  uint32_t getCurrentTime() override {return value;}
+};
 static unsigned checks=0;
 #define CHECK(x) do {++checks;if(!(x)){fprintf(stderr,"line %d: %s\n",__LINE__,#x);abort();}} while(0)
 static std::string sentence(const std::string& payload) {
@@ -140,9 +147,10 @@ static void sample(MicroNMEALocationProvider& gps,TestUart& uart,unsigned sec,co
 }
 static void testFreshnessAndRtc() {
   now_ms=0;
-  TestUart uart;mesh::RTCClock clock;
-  MicroNMEALocationProvider gps(uart,&clock,-1,-1);
-  CHECK(!gps.isEnabled() && !gps.isValid());
+  TestUart uart;TestClock clock;
+  NmeaGpsDriver driver(uart,-1,-1);
+  MicroNMEALocationProvider gps(driver,&clock);
+  CHECK(!gps.isActive() && !gps.isValid());
   gps.begin();uart.feed(gga());uart.feed(rmc());gps.loop();
   CHECK(gps.isValid() && gps.satellitesCount()==8);
   for(unsigned i=0;i<5;++i){now_ms+=1000;gps.loop();}
@@ -170,26 +178,34 @@ static void testFreshnessAndRtc() {
   gps.syncTime();sample(gps,uart,30);sample(gps,uart,40);sample(gps,uart,41);
   CHECK(clock.writes==3);sample(gps,uart,42);CHECK(clock.writes==4);
   uart.feed(rmc(43,"280926","V"));gps.loop();CHECK(!gps.isValid());
-  gps.stop();CHECK(!gps.isEnabled() && !gps.isValid() && gps.getTimestamp()==0);
+  gps.stop();CHECK(!gps.isActive() && !gps.isValid() && gps.getTimestamp()==0);
 }
 static void testDatesAndQualification() {
   for(const char* date : {"", "280923", "310226", "290226", "000926", "281326", "280026"}) {
-    TestUart uart;mesh::RTCClock clock;MicroNMEALocationProvider gps(uart,&clock,-1,-1);gps.begin();
+    TestUart uart;TestClock clock;
+    NmeaGpsDriver driver(uart,-1,-1);
+    MicroNMEALocationProvider gps(driver,&clock);gps.begin();
     for(unsigned i=0;i<3;++i)sample(gps,uart,i,date);
     CHECK(clock.writes==0 && gps.getTimestamp()==0);
   }
   for(const char* time : {"", "240000.00", "126000.00", "120060.00"}) {
-    TestUart uart;mesh::RTCClock clock;MicroNMEALocationProvider gps(uart,&clock,-1,-1);gps.begin();
+    TestUart uart;TestClock clock;
+    NmeaGpsDriver driver(uart,-1,-1);
+    MicroNMEALocationProvider gps(driver,&clock);gps.begin();
     uart.feed(rmc());gps.loop(); // Missing UTC must not inherit the old parsed time.
     uart.feed(rmc(1,"280926","A",time));gps.loop();
     CHECK(clock.writes==0 && gps.getTimestamp()==0);
   }
   for(const char* date : {"290228", "280940"}) {
-    TestUart uart;mesh::RTCClock clock;MicroNMEALocationProvider gps(uart,&clock,-1,-1);gps.begin();
+    TestUart uart;TestClock clock;
+    NmeaGpsDriver driver(uart,-1,-1);
+    MicroNMEALocationProvider gps(driver,&clock);gps.begin();
     for(unsigned i=0;i<3;++i)sample(gps,uart,i,date);
     CHECK(clock.writes==1 && gps.isValid()); // No obsolete year<2030 cutoff.
   }
-  TestUart uart;mesh::RTCClock clock;MicroNMEALocationProvider gps(uart,&clock,-1,-1);gps.begin();
+  TestUart uart;TestClock clock;
+  NmeaGpsDriver driver(uart,-1,-1);
+  MicroNMEALocationProvider gps(driver,&clock);gps.begin();
   sample(gps,uart,0);sample(gps,uart,1);
   now_ms+=10000;sample(gps,uart,2);CHECK(clock.writes==0);
   sample(gps,uart,3);CHECK(clock.writes==0);sample(gps,uart,4);CHECK(clock.writes==1);
@@ -197,12 +213,19 @@ static void testDatesAndQualification() {
   std::string bad=rmc();bad[bad.size()-4]='X';uart.feed(bad);gps.loop();CHECK(!gps.hasRecentInput());
 }
 static void testBudgetLifecycleWrap() {
-  TestUart uart;mesh::RTCClock clock;RefCountedDigitalPin shared(15);shared.begin();
+  TestUart uart;TestClock clock;RefCountedDigitalPin shared(15);shared.begin();
   shared.claim(); // Another peripheral owns the same rail.
-  MicroNMEALocationProvider gps(uart,&clock,14,13,&shared);
+  // Reset, output power, and a separately sensed hardware switch are distinct.
+  constexpr int reset_pin=14, enable_pin=13, switch_pin=16;
+  digitalWrite(switch_pin,HIGH);
+  NmeaGpsDriver driver(uart,-1,-1,reset_pin,enable_pin,&shared,
+                       GPS_EN_ACTIVE,GPS_RESET_ACTIVE,GPS_BAUD_RATE,switch_pin);
+  MicroNMEALocationProvider gps(driver,&clock);
   gps.stop();CHECK(digitalRead(15)==HIGH);
   gps.begin();const unsigned writes=pin_writes[15];gps.begin();CHECK(pin_writes[15]==writes);
-  gps.reset();CHECK(pin_writes[15]==writes && digitalRead(13)==GPS_EN_ACTIVE);
+  const unsigned reset_writes=pin_writes[reset_pin];
+  gps.reset();CHECK(pin_writes[15]==writes && digitalRead(enable_pin)==GPS_EN_ACTIVE);
+  CHECK(pin_writes[reset_pin]==reset_writes+2 && digitalRead(reset_pin)!=GPS_RESET_ACTIVE);
   gps.stop();gps.stop();CHECK(digitalRead(15)==HIGH);
   shared.release();CHECK(digitalRead(15)==LOW); // No leaked begin()/reset() claims.
   uart.feed(rmc()+rmc(1)+rmc(2));gps.begin();gps.loop();
@@ -212,9 +235,9 @@ static void testBudgetLifecycleWrap() {
   gps.stop();before=uart.reads;gps.loop();CHECK(uart.reads==before);
   uart.input.clear();gps.begin();uart.feed("$GNRMC,1200");gps.loop();gps.reset();
   uart.feed(rmc());gps.loop();CHECK(gps.isValid()); // Partial parser state was cleared.
-  digitalWrite(13,!GPS_EN_ACTIVE);CHECK(!gps.isEnabled() && !gps.isValid());
-  before=uart.reads;gps.loop();CHECK(uart.reads==before);
-  gps.stop();uart.input.clear();now_ms=0xfffffff0U;gps.begin();
+  digitalWrite(switch_pin,LOW);CHECK(!gps.isActive() && !gps.isValid());
+  uart.feed(rmc());before=uart.reads;gps.loop();CHECK(uart.reads==before);
+  gps.stop();digitalWrite(switch_pin,HIGH);uart.input.clear();now_ms=0xfffffff0U;gps.begin();
   sample(gps,uart,0);sample(gps,uart,1);sample(gps,uart,2);
   CHECK(gps.isValid() && clock.writes==1);
   now_ms+=10000;CHECK(!gps.isValid() && gps.getTimestamp()==0);
@@ -225,43 +248,50 @@ class TestManager : public EnvironmentSensorManager {
 public:
   explicit TestManager(LocationProvider& provider):EnvironmentSensorManager(provider){}
   bool awake() const {return gps_wake;}
-  bool active() const {return gps_active;}
   void dropProvider(){_location=nullptr;gps_detected=false;}
 };
 
 static void testScheduler() {
   now_ms=100;
-  Serial1.input.clear();mesh::RTCClock clock;
+  Serial1.input.clear();TestClock clock;
 #if SMARTUI_OPTIONAL_UART_GPS
-  OptionalUartNmeaLocationProvider<TestUart> gps(Serial1,&clock,3,4,13);
+  OptionalUartNmeaLocationProvider<TestUart> gps(Serial1,&clock,PIN_GPS_RX,PIN_GPS_TX,13);
 #else
-  MicroNMEALocationProvider gps(Serial1,&clock,14,13);
+  NmeaGpsDriver driver(Serial1);
+  MicroNMEALocationProvider gps(driver,&clock);
 #endif
   uint8_t saving=1;gps.setPowerSavingProfile(saving,2,3);
   TestManager manager(gps);CHECK(manager.begin());
-  CHECK(!manager.active() && !manager.awake() && !gps.isEnabled());
+  CHECK(!gps.isGpsOn() && !manager.awake() && !gps.isActive());
   const unsigned boot_begins=Serial1.begins;
+#if SMARTUI_OPTIONAL_UART_GPS
+  CHECK(boot_begins==0); // An optional module must not open UART during startup.
+#endif
   gps.syncTime();now_ms+=10000000;manager.loop();
-  CHECK(!manager.awake() && !gps.isEnabled() && Serial1.begins==boot_begins);
+  CHECK(!manager.awake() && !gps.isActive() && Serial1.begins==boot_begins);
   CHECK(manager.setSettingValue("gps","1"));manager.loop();CHECK(manager.awake());
+  CHECK(Serial1.started);
+#if SMARTUI_OPTIONAL_UART_GPS
+  CHECK(Serial1.rx==PIN_GPS_RX && Serial1.tx==PIN_GPS_TX);
+#endif
   // Repeated ON must not restart or discard a partially qualified fix.
   Serial1.feed(rmc());manager.loop();CHECK(manager.setSettingValue("gps","1"));
   now_ms+=500;Serial1.feed(rmc(1));manager.loop();
   CHECK(clock.writes==0 && manager.awake());
   CHECK(manager.setSettingValue("gps_interval","60"));
   now_ms+=500;Serial1.feed(gga());Serial1.feed(rmc(2));manager.loop();
-  CHECK(clock.writes==1 && !manager.awake() && manager.active());
+  CHECK(clock.writes==1 && !manager.awake() && gps.isGpsOn());
   CHECK(std::fabs(manager.node_lat-55.75)<0.00001 && std::fabs(manager.node_altitude-123.0)<0.001);
-  CHECK(!gps.isEnabled()); // Last fix copied before early sleep clears provider.
+  CHECK(!gps.isActive()); // Last fix copied before early sleep clears provider.
   now_ms+=2999;manager.loop();CHECK(!manager.awake());
   now_ms+=1;manager.loop();CHECK(manager.awake());
   now_ms+=2000;manager.loop();CHECK(!manager.awake()); // No fix: bounded wake window.
-  saving=0;manager.loop();CHECK(manager.awake() && manager.active());
+  saving=0;manager.loop();CHECK(manager.awake() && gps.isGpsOn());
   now_ms+=100000;manager.loop();CHECK(manager.awake());
   saving=1;manager.loop();CHECK(manager.awake());
   now_ms+=2000;manager.loop();CHECK(!manager.awake());
   CHECK(manager.setSettingValue("gps","0"));gps.syncTime();
-  now_ms+=100000;manager.loop();CHECK(!manager.awake() && !manager.active());
+  now_ms+=100000;manager.loop();CHECK(!manager.awake() && !gps.isGpsOn());
   saving=0;manager.loop();CHECK(!manager.awake());
   CayenneLPP telemetry;manager.querySensors(TELEM_PERM_LOCATION,telemetry);CHECK(telemetry.gps_records==0);
   // Deadline arithmetic remains correct across millis() rollover.
@@ -299,8 +329,9 @@ def main() -> None:
                    ROOT / "src/helpers/sensors/EnvironmentSensorManager.cpp"]
         for optional in (0, 1):
             binary = folder / f"gps-{optional}"
-            args = ["-std=c++11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-O2",
-                    "-DENV_INCLUDE_GPS=1", "-DENV_SKIP_GPS_DETECT=1", "-DPIN_GPS_TX=3", "-DPIN_GPS_RX=4",
+            args = ["-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-O2",
+                    "-DUART_TYPE=TestUart", "-DENV_INCLUDE_GPS=1", "-DENV_SKIP_GPS_DETECT=1",
+                    "-DPIN_GPS_TX=4", "-DPIN_GPS_RX=3",
                     f"-DSMARTUI_OPTIONAL_UART_GPS={optional}", *include,
                     *map(host_path, sources), "-o", host_path(binary)]
             compiler = ["wsl", "--exec", "g++"] if os.name == "nt" else [shutil.which("g++") or "g++"]

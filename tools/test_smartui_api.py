@@ -206,6 +206,7 @@ def setting_effects_source():
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <tuple>
 #define DISPLAY_CLASS HostDisplay
 #define ENV_INCLUDE_GPS 1
 static unsigned checks, saves, applies, adc_calls, gps_calls, led_calls, lna_calls, pa_calls;
@@ -311,6 +312,24 @@ static void effects(unsigned adc, unsigned gps, unsigned led, unsigned lna, unsi
   CHECK(notification_stops == notifications && battery_changes == battery_changed);
   CHECK(radio_calls == 0 && global_applies == 0);
 }
+// Compare all values, not the padding between fields. Structured binding
+// also makes this fixture fail to compile if the snapshot gains a member.
+static auto settingValues(const smartui::DeviceSettingsState& state) {
+  const auto& [adc_override, notify_mode, important_notify_mode, sound_quiet,
+    vibe_quiet, volume, melody, melody_dm, melody_mention, melody_system,
+    board_led, unread_led, gps, gps_source, battery_protection, muted,
+    night_quiet, profile, agc_reset, fem_lna, fem_pa, bridge, led_pin, tone_pin,
+    vibe_pin, tone_8bit, high_drive, resonance_hz, offline_dm_led, ble_dm_led,
+    msg_popup, ui_font, ui_theme, ui_top_color, ui_bottom_color,
+    backlight_timeout, advert_location, gps_interval] = state;
+  return std::tie(adc_override, notify_mode, important_notify_mode, sound_quiet,
+    vibe_quiet, volume, melody, melody_dm, melody_mention, melody_system,
+    board_led, unread_led, gps, gps_source, battery_protection, muted,
+    night_quiet, profile, agc_reset, fem_lna, fem_pa, bridge, led_pin, tone_pin,
+    vibe_pin, tone_8bit, high_drive, resonance_hz, offline_dm_led, ble_dm_led,
+    msg_popup, ui_font, ui_theme, ui_top_color, ui_bottom_color,
+    backlight_timeout, advert_location, gps_interval);
+}
 int main() {
   fresh();
   CHECK(command("api set agc_reset 1") == "OK api set key=agc_reset value=1");
@@ -366,7 +385,7 @@ int main() {
     fresh(); const auto before = readDeviceSettings(); save_ok = false;
     CHECK(command(change) == "ERR api storage");
     const auto after = readDeviceSettings();
-    CHECK(memcmp(&before, &after, sizeof(before)) == 0);
+    CHECK(settingValues(before) == settingValues(after));
     CHECK(the_mesh.prefs.node_lat == 10 && the_mesh.prefs.node_lon == 20 && applies == 0);
     effects(0, 0, 0, 0, 0, 0, 0);
     CHECK(command("api get").find("OK api get ") == 0);
@@ -393,7 +412,7 @@ int main() {
     fresh(); const auto before = readDeviceSettings(); save_ok = false;
     CHECK(command(change) == "ERR settings storage");
     const auto after = readDeviceSettings();
-    CHECK(memcmp(&before, &after, sizeof(before)) == 0);
+    CHECK(settingValues(before) == settingValues(after));
     CHECK(presentation_calls == 0 && pin_calls == 0 && applies == 0);
     save_ok = true;
     CHECK(command(change).find("OK settings set ") == 0);
