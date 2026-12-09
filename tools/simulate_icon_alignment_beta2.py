@@ -22,6 +22,8 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
 UI = "src/helpers/ui/companion-new/"
 BASE = "09586456692b3634b141ee99bed7173a11f782c1"
+# The pinned experimental.2 tree predates the shared companion UI move.
+BASE_UI = "examples/companion_radio/ui-new/"
 
 
 @lru_cache(maxsize=256)
@@ -159,6 +161,8 @@ int main() {
 
 def source(path, baseline=False):
     if baseline:
+        if path.startswith(UI):
+            path = BASE_UI + path[len(UI):]
         return subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT).decode("utf-8")
     return (ROOT / path).read_text(encoding="utf-8")
 
