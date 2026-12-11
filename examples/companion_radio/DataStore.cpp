@@ -378,19 +378,39 @@ static bool contactRecordFileValid(FILESYSTEM* fs, const char* filename,
   return valid;
 }
 
-static bool channelRecordFileValid(FILESYSTEM* fs, const char* filename) {
+struct ChannelFiles {
+  static constexpr const char* primary() { return "/channels2"; }
+  static constexpr const char* legacyScratch() { return "/channels2.tmp"; }
+  static constexpr const char* backup() { return "/channels2.bak"; }
+  // Unlike the older .tmp, this name is never a recovery candidate. A
+  // power cut before publishing must not load an incomplete generation.
+  static constexpr const char* stageSuffix() { return ".next"; }
+  static constexpr const char* stage() { return "/channels2.next"; }
+};
+
+static bool channelRecordFileValid(FILESYSTEM* fs, const char* filename,
+                                   bool* readable = nullptr) {
   static const uint32_t RECORD_SIZE = 68;
-  if (!fixedRecordFileValid(fs, filename, RECORD_SIZE)) return false;
+  if (readable) *readable = true;
+  if (!fs->exists(filename)) return false;
   File file = openStorageRead(fs, filename);
-  if (!file) return false;
+  if (!file) {
+    if (readable) *readable = false;
+    return false;
+  }
   uint8_t record[RECORD_SIZE];
-  bool valid = true;
-  while (file.available() > 0) {
-    if (file.read(record, sizeof(record)) != (int)sizeof(record) ||
-        memchr(record + 4, 0, 32) == nullptr) {
+  // Do not accept an empty file as a committed channel list. An old or
+  // smaller profile with nonzero records remains compatible.
+  uint32_t remaining = static_cast<uint32_t>(file.size());
+  bool valid = remaining != 0 && remaining % RECORD_SIZE == 0;
+  while (valid && remaining > 0) {
+    if (file.read(record, sizeof(record)) != (int)sizeof(record)) {
+      if (readable) *readable = false;
       valid = false;
-      break;
+    } else if (memchr(record + 4, 0, 32) == nullptr) {
+      valid = false;
     }
+    remaining -= RECORD_SIZE;
   }
   file.close();
   return valid;
@@ -483,13 +503,14 @@ static mesh::storage::RecoveryCandidate chooseContactCandidate(
       : mesh::storage::RecoveryCandidate::NONE;
 }
 
-static mesh::storage::RecoveryCandidate chooseChannelCandidate(
-    FILESYSTEM* fs, const char* target, const char* scratch,
-    const char* backup) {
-  return mesh::storage::chooseRecoveryCandidate(
-      channelRecordFileValid(fs, target),
-      channelRecordFileValid(fs, scratch),
-      channelRecordFileValid(fs, backup));
+static mesh::storage::RecoveryCandidate chooseChannelCandidate(FILESYSTEM* fs) {
+  using mesh::storage::RecoveryCandidate;
+  if (channelRecordFileValid(fs, ChannelFiles::primary())) return RecoveryCandidate::PRIMARY;
+  // Old .tmp files lack any durable length or CRC. A prefix ending on a
+  // record boundary can look valid. Keep the last committed generation.
+  if (channelRecordFileValid(fs, ChannelFiles::backup())) return RecoveryCandidate::BACKUP;
+  return channelRecordFileValid(fs, ChannelFiles::legacyScratch())
+      ? RecoveryCandidate::TEMPORARY : RecoveryCandidate::NONE;
 }
 
 static const char* candidatePath(mesh::storage::RecoveryCandidate candidate,
@@ -507,10 +528,11 @@ static const char* candidatePath(mesh::storage::RecoveryCandidate candidate,
 // caller's responsibility and is only allowed after this function has compared
 // both byte count and CRC.
 static bool copyFileTransactional(FILESYSTEM* source_fs, const char* source,
-                                  FILESYSTEM* dest_fs, const char* dest) {
+                                  FILESYSTEM* dest_fs, const char* dest,
+                                  const char* scratch_suffix = ".tmp") {
   char scratch[64];
   char backup[64];
-  if (!makeSiblingPath(dest, ".tmp", scratch, sizeof(scratch)) ||
+  if (!makeSiblingPath(dest, scratch_suffix, scratch, sizeof(scratch)) ||
       !makeSiblingPath(dest, ".bak", backup, sizeof(backup))) return false;
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -1090,12 +1112,10 @@ bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
 }
 
 void DataStore::loadChannels(DataStoreHost* host) {
-    static const uint32_t CHANNEL_RECORD_SIZE = 68;
     FILESYSTEM* fs = _getContactsChannelsFS();
     const char* selected = candidatePath(
-        chooseChannelCandidate(fs, "/channels2", "/channels2.tmp",
-                               "/channels2.bak"),
-        "/channels2", "/channels2.tmp", "/channels2.bak");
+        chooseChannelCandidate(fs), ChannelFiles::primary(),
+        ChannelFiles::legacyScratch(), ChannelFiles::backup());
     if (!selected) return;
     File file = openRead(fs, selected);
     if (file) {
@@ -1125,40 +1145,51 @@ void DataStore::loadChannels(DataStoreHost* host) {
 bool DataStore::saveChannels(DataStoreHost* host) {
   static const uint32_t CHANNEL_RECORD_SIZE = 68;
   FILESYSTEM* fs = _getContactsChannelsFS();
-  if (!prepareScratch(fs, "/channels2.tmp")) return false;
-  File file = openScratch(fs, "/channels2.tmp");
-  if (file) {
-    uint8_t channel_idx = 0;
-    uint32_t records_written = 0;
-    ChannelDetails ch;
-    uint8_t unused[4];
-    memset(unused, 0, 4);
-    bool success = true;
+  // Never overwrite a generation we couldn't read due to an I/O error.
+  bool target_readable;
+  const bool target_valid = channelRecordFileValid(fs, ChannelFiles::primary(), &target_readable);
+  if (!target_readable || !prepareScratch(fs, ChannelFiles::stage())) return false;
 
-    while (host->getChannelForSave(channel_idx, ch)) {
-      success = (file.write(unused, 4) == 4);
-      success = success && (file.write((uint8_t *)ch.name, 32) == 32);
-      success = success && (file.write((uint8_t *)ch.channel.secret, 32) == 32);
-
-      if (!success) break; // write failed
-      records_written++;
-      channel_idx++;
+  File file = openScratch(fs, ChannelFiles::stage());
+  if (!file) return false;
+  uint8_t channel_idx = 0;
+  uint32_t records_written = 0;
+  ChannelDetails ch;
+  uint8_t record[CHANNEL_RECORD_SIZE] = {};
+  mesh::storage::Crc32 expected_crc;
+  bool success = true;
+  while (host->getChannelForSave(channel_idx, ch)) {
+    if (memchr(ch.name, 0, sizeof(ch.name)) == nullptr) {
+      success = false;
+      break;
     }
-    file.flush();
-    file.close();
-
-    FileDigest digest;
-    success = success && digestFile(fs, "/channels2.tmp", digest) &&
-              digest.size == records_written * CHANNEL_RECORD_SIZE;
-    if (success) {
-      success = commitScratch(
-          fs, "/channels2", "/channels2.tmp", "/channels2.bak",
-          channelRecordFileValid(fs, "/channels2"));
+    // Preserve the legacy 4 reserved bytes, 32-byte name and 32-byte secret.
+    memcpy(record + 4, ch.name, 32);
+    memcpy(record + 36, ch.channel.secret, 32);
+    if (file.write(record, sizeof(record)) != sizeof(record)) {
+      success = false;
+      break;
     }
-    if (!success && fs->exists("/channels2.tmp")) fs->remove("/channels2.tmp");
-    return success;
+    expected_crc.update(record, sizeof(record));
+    ++records_written;
+    ++channel_idx;
   }
-  return false;
+  file.flush();
+  file.close();
+
+  FileDigest digest;
+  success = success && records_written > 0 &&
+            digestFile(fs, ChannelFiles::stage(), digest) &&
+            digest.size == records_written * CHANNEL_RECORD_SIZE &&
+            digest.crc32 == expected_crc.value();
+  if (success) {
+    success = commitScratch(fs, ChannelFiles::primary(), ChannelFiles::stage(),
+                            ChannelFiles::backup(), target_valid);
+  }
+  // This cleans only the new staging name. Preserve any legacy .tmp recovery
+  // data, even when it's the only candidate and this write cannot be opened.
+  if (!success && fs->exists(ChannelFiles::stage())) fs->remove(ChannelFiles::stage());
+  return success;
 }
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -1200,7 +1231,9 @@ void DataStore::migrateToSecondaryFS() {
     if (_fsExtra->exists(path)) {
       safe_to_remove_source = filesMatch(_fs, path, _fsExtra, path);
     } else {
-      safe_to_remove_source = copyFileTransactional(_fs, path, _fsExtra, path);
+      const char* scratch_suffix = strcmp(path, ChannelFiles::primary()) == 0
+          ? ChannelFiles::stageSuffix() : ".tmp";
+      safe_to_remove_source = copyFileTransactional(_fs, path, _fsExtra, path, scratch_suffix);
     }
     if (safe_to_remove_source) {
       _fs->remove(path);

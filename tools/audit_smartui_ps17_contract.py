@@ -283,8 +283,8 @@ keyboard_targets = ("T096", "T114", "ProMicro", "V4.3 OLED", "Wireless Paper FUL
 for name, block in effective.items():
     check(
         f"{name}: DM-only profile and public release marker",
-        "UI_UNREAD_DIRECT_ONLY=1" in block and "SmartUI 0.23" in block,
-        "every public profile must use DM-only unread and carry the SmartUI 0.23 marker",
+        "UI_UNREAD_DIRECT_ONLY=1" in block and "SmartUI 0.24" in block,
+        "every public profile must use DM-only unread and carry the SmartUI 0.24 marker",
     )
     check(
         f"{name}: experimental Phone GPS is disabled",
@@ -614,17 +614,28 @@ check(
         ),
     )
     and has_all(
-        channels_storage,
+        datastore,
         (
-            '"/channels2.tmp"',
-            '"/channels2.bak"',
-            "chooseChannelCandidate",
-            "commitScratch(",
-            'fs, "/channels2", "/channels2.tmp", "/channels2.bak",',
-            'channelRecordFileValid(fs, "/channels2")',
-            "digestFile",
+            'legacyScratch() { return "/channels2.tmp"; }',
+            'backup() { return "/channels2.bak"; }',
+            'stage() { return "/channels2.next"; }',
         ),
     )
+    and has_all(
+        channels_storage,
+        (
+            "chooseChannelCandidate(fs)",
+            "commitScratch(fs, ChannelFiles::primary(), ChannelFiles::stage(),",
+            "channelRecordFileValid(fs, ChannelFiles::primary(), &target_readable)",
+            "digestFile(fs, ChannelFiles::stage(), digest)",
+            "digest.crc32 == expected_crc.value()",
+        ),
+    )
+    and (
+        channel_candidates := between(datastore, "static mesh::storage::RecoveryCandidate chooseChannelCandidate(",
+                                      "static const char* candidatePath(")
+    ).find("ChannelFiles::stage()") == -1
+    and 0 <= channel_candidates.find("ChannelFiles::primary()") < channel_candidates.find("ChannelFiles::backup()") < channel_candidates.find("ChannelFiles::legacyScratch()")
     and has_all(
         storage_transaction + native_policy_tests,
         (
@@ -1534,7 +1545,7 @@ check(
     "V3 enables the shared UI in the seven-board publication",
     has_all(v3_addon, ("UI_V4_3_OLED_PROFILE=1", "UI_QUICK_REPLY_KEYBOARD=1",
                        "UI_COMPACT_SETTINGS_MENU=1", "UI_SMART_B11_EXTRAS=1",
-                       "UI_UNREAD_DIRECT_ONLY=1", "SmartUI 0.23")),
+                       "UI_UNREAD_DIRECT_ONLY=1", "SmartUI 0.24")),
     "V3 must use its separate SmartUI environment, not overwrite the stock target or historical release",
 )
 check(
@@ -1565,7 +1576,7 @@ check(
 
 passed = sum(result.ok for result in results)
 failed = len(results) - passed
-print(f"SmartUI 0.23 seven-board contract audit: {passed} passed, {failed} failed")
+print(f"SmartUI 0.24 seven-board contract audit: {passed} passed, {failed} failed")
 for result in results:
     print(f"[{'PASS' if result.ok else 'FAIL'}] {result.label}")
     if not result.ok:

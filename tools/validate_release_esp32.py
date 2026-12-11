@@ -26,16 +26,16 @@ class ImagePair:
 
 EXPECTED = (
     ImagePair(
-        "Heltec_V4.3_UI_0.23",
-        b"V4.3 SmartUI 0.23",
+        "Heltec_V4.3_UI_0.24",
+        b"V4.3 SmartUI 0.24",
     ),
     ImagePair(
-        "Paper_UI_0.23",
-        b"Paper SmartUI 0.23",
+        "Paper_UI_0.24",
+        b"Paper SmartUI 0.24",
     ),
     ImagePair(
-        "Heltec_V4_R8_UI_0.23",
-        b"V4 R8 SmartUI 0.23",
+        "Heltec_V4_R8_UI_0.24",
+        b"V4 R8 SmartUI 0.24",
     ),
 )
 

@@ -29,10 +29,10 @@ from smartui_source_guard import build_override_reason, checkout_root
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.23"
-TAG = "smartui-0.23"
-NOTES_NAME = "RELEASE_NOTES_SmartUI_0.23_RU.md"
-ARCHIVE_NAME = "SmartUI_0.23_all-boards.zip"
+VERSION = "0.24"
+TAG = "smartui-0.24"
+NOTES_NAME = "RELEASE_NOTES_SmartUI_0.24_RU.md"
+ARCHIVE_NAME = "SmartUI_0.24_all-boards.zip"
 MANIFEST_NAME = "RELEASE-MANIFEST.json"
 ASSET_COUNT = 20
 DISTRIBUTION = "public"

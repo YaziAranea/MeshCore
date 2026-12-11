@@ -44,7 +44,7 @@ def package(output):
     for name in ("docs/SUPPORTED_BOARDS_RU.md", "docs/MIGRATION_1.18_RU.md",
                  "docs/MIGRATION_1.19_RU.md", "docs/REMOTE_CLI_RU.md",
                  "docs/FLASHING_RU.md", "docs/HELPER_CONSOLE_RU.md", "docs/HELPER_SIMPLE_RU.md",
-                 "RELEASE_NOTES_SmartUI_0.23_RU.md", "RELEASE_NOTES_SmartUI_0.22_RU.md",
+                 "RELEASE_NOTES_SmartUI_0.24_RU.md", "RELEASE_NOTES_SmartUI_0.23_RU.md", "RELEASE_NOTES_SmartUI_0.22_RU.md",
                  "RELEASE_NOTES_SmartUI_0.21_RU.md", "RELEASE_NOTES_SmartUI_0.20_RU.md"):
         readme = readme.replace(f"](../../{name})", f"]({name})")
     payloads = {
@@ -70,6 +70,7 @@ def package(output):
         "docs/VERIFY_RU.md": (ROOT / "docs/VERIFY_RU.md").read_bytes(),
         "variants/promicro/variant.cpp": (ROOT / "variants/promicro/variant.cpp").read_bytes(),
         "tools/usb-helper/README_RU.md": "# USB Helper 2.9\n\n[Инструкция, возможности и подключение](../../README_RU.md).\n".encode("utf-8"),
+        "RELEASE_NOTES_SmartUI_0.24_RU.md": (ROOT / "RELEASE_NOTES_SmartUI_0.24_RU.md").read_bytes(),
         "RELEASE_NOTES_SmartUI_0.23_RU.md": (ROOT / "RELEASE_NOTES_SmartUI_0.23_RU.md").read_bytes(),
         "tools/smartui-cli/README.md": (ROOT / "tools/smartui-cli/README.md").read_bytes(),
         "tools/usb-helper/PRESETS_SOURCE_RU.md": (SOURCE / "PRESETS_SOURCE_RU.md").read_bytes(),
