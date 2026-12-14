@@ -627,6 +627,7 @@ def queue_integration():
     assert "noteSmartUiMessage" not in queue
     return r'''
 #include <helpers/OfflineQueueSync.h>
+#include <initializer_list>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -634,9 +635,17 @@ def queue_integration():
 #define MAX_FRAME_SIZE 176
 #define OFFLINE_QUEUE_SIZE 8
 #define MESH_DEBUG_PRINTLN(...) do {} while (0)
+#define ADV_TYPE_ROOM 3
+#define RESP_CODE_CONTACT_MSG_RECV_V3 16
+struct ContactInfo {
+  struct { uint8_t pub_key[32]={1,2,3,4,5,6}; } id;
+  uint8_t type=ADV_TYPE_ROOM;
+  uint32_t sync_since=100;
+};
 struct MyMesh {
   struct Frame {
     uint8_t len=0, buf[176]={}; uint32_t ui_generation=0; uint8_t ui_flags=0;
+    uint32_t room_sync_before=UINT32_MAX;
     bool isChannelMsg() const { return buf[0] == 8; }
   };
   uint32_t before=0xfeedface;
@@ -644,14 +653,21 @@ struct MyMesh {
   uint32_t after=0xaabbccdd;
   int offline_queue_len=0;
   uint32_t next_ui_message_generation=0;
-  bool addToOfflineQueue(const uint8_t[], int, uint32_t=0, uint8_t=0);
+  bool addToOfflineQueue(const uint8_t[], int, uint32_t=0, uint8_t=0, uint32_t=UINT32_MAX);
+  unsigned saves=0;
+  void scheduleContactsSave() { ++saves; }
+  ContactInfo live;
+  bool getContactByIdx(uint32_t i, ContactInfo& c) { c=live; return !i; }
+  bool getContactForSave(uint32_t,ContactInfo&);
+  bool apiReceiveOfflineFrame(uint32_t);
   int peekOfflineQueue(uint8_t[], uint32_t&, uint8_t&) const;
   void commitOfflineQueue();
   uint32_t nextUiMessageGeneration();
 };
 ''' + "\n".join((queue, *(scope(source, signature) for signature in (
         "int MyMesh::peekOfflineQueue(", "void MyMesh::commitOfflineQueue(",
-        "uint32_t MyMesh::nextUiMessageGeneration(")))) + r'''
+        "uint32_t MyMesh::nextUiMessageGeneration(", "bool MyMesh::getContactForSave(",
+        "bool MyMesh::apiReceiveOfflineFrame(")))) + r'''
 int main() {
   MyMesh mesh; uint8_t frame[176]={7, 1, 2};
   assert(!mesh.addToOfflineQueue(nullptr, 3));
@@ -679,6 +695,28 @@ int main() {
   mesh.next_ui_message_generation=UINT32_MAX;
   assert(!mesh.addToOfflineQueue(frame, 3) && mesh.offline_queue_len==8);
   assert(mesh.before==0xfeedface && mesh.after==0xaabbccdd);
+  // Retiring a later room frame must never skip an earlier pending post.
+  for (unsigned offset : {1u, 4u}) {
+    MyMesh room; ContactInfo saved;
+    uint8_t post[32]={}; post[0]=offset==1 ? 7 : RESP_CODE_CONTACT_MSG_RECV_V3;
+    memcpy(post+offset, room.live.id.pub_key, 6);
+    assert(room.addToOfflineQueue(post,sizeof(post),1,1,80));
+    assert(room.addToOfflineQueue(post,sizeof(post),2,1,90));
+    assert(room.getContactForSave(0,saved) && saved.sync_since==80);
+    assert(room.live.sync_since==100 && !room.getContactForSave(1,saved));
+    room.live.id.pub_key[5]=7;
+    assert(room.getContactForSave(0,saved) && saved.sync_since==100);
+    room.live.id.pub_key[5]=6;
+    if (offset==1) {
+      assert(room.apiReceiveOfflineFrame(2) && room.saves==1);
+      assert(room.getContactForSave(0,saved) && saved.sync_since==80);
+    } else {
+      room.commitOfflineQueue(); assert(room.saves==1);
+      assert(room.getContactForSave(0,saved) && saved.sync_since==90);
+    }
+    room.commitOfflineQueue();
+    assert(room.saves==2 && room.getContactForSave(0,saved) && saved.sync_since==100);
+  }
   puts("PASS production local UI/offline queue generations without archived API side effects");
 }
 '''
@@ -701,8 +739,9 @@ def type3_integration():
              "MAX_TEXT_LEN", "MSG_SEND_FAILED", "MSG_SEND_SENT_FLOOD", "MSG_SEND_SENT_DIRECT",
              "OUT_PATH_UNKNOWN", "TXT_ACK_DELAY", "SERVER_RESPONSE_DELAY",
              "PAYLOAD_TYPE_REQ", "PAYLOAD_TYPE_RESPONSE", "PAYLOAD_TYPE_TXT_MSG", "PAYLOAD_TYPE_ACK",
+             "PAYLOAD_TYPE_GRP_TXT",
              "CMD_SEND_TXT_MSG", "RESP_CODE_SENT", "RESP_CODE_CONTACT_MSG_RECV",
-             "RESP_CODE_CONTACT_MSG_RECV_V3", "PUSH_CODE_MSG_WAITING", "ERR_CODE_ILLEGAL_ARG",
+             "RESP_CODE_CONTACT_MSG_RECV_V3", "PUSH_CODE_MSG_WAITING", "PUSH_CODE_SEND_CONFIRMED", "ERR_CODE_ILLEGAL_ARG",
              "ERR_CODE_UNSUPPORTED_CMD", "ERR_CODE_TABLE_FULL", "ERR_CODE_NOT_FOUND",
              "UI_MSG_FLAG_NONE", "UI_MSG_FLAG_DIRECT")
     defines = "\n".join(re.search(r"^\s*#define " + name + r"\s+[^\n]+", constants, re.M)[0]
@@ -714,7 +753,8 @@ def type3_integration():
     dispatch = validation + "\n  " + text_branch + "\n}\n"
     methods = "\n".join(scope(base, signature) for signature in (
         "void BaseChatMesh::onPeerDataRecv(", "mesh::Packet* BaseChatMesh::composeMsgPacket(",
-        "int  BaseChatMesh::sendMessage(", "int  BaseChatMesh::sendCommandData("))
+        "int  BaseChatMesh::sendMessage(", "int  BaseChatMesh::sendCommandData(",
+        "bool BaseChatMesh::sendGroupMessage("))
     base_header = (ROOT / "src/helpers/BaseChatMesh.h").read_text(encoding="utf-8")
     methods += "\n" + scope(base_header, "virtual void onCLICommandRecv(").replace(
         "virtual void onCLICommandRecv(", "void BaseChatMesh::onCLICommandRecv(")
@@ -722,11 +762,20 @@ def type3_integration():
         "virtual void onCLICommandFrameRecv(", "void BaseChatMesh::onCLICommandFrameRecv(")
     defines += "\n" + re.search(r"^#define CLI_REPLY_DELAY_MILLIS\s+[^\n]+", base, re.M)[0]
     methods += "\n" + "\n".join(scope(source, signature) for signature in (
-        "void MyMesh::recordExpectedAck(", "void MyMesh::queueMessage(",
+        "int MyMesh::findAckSlot(", "mesh::Packet* MyMesh::submittedPacket(",
+        "ContactInfo*  MyMesh::processAck(", "void MyMesh::finishOutbound(",
+        "void MyMesh::serviceAckNotifications(",
+        "void MyMesh::recordExpectedAck(", "bool MyMesh::queueMessage(",
+        "void MyMesh::logTxFail(", "bool MyMesh::sendQuickReplyToChannelId(",
+        "bool MyMesh::sendQuickReplyToContactPubKey(", "MyMesh::QuickReplyStatus MyMesh::takeQuickReplyStatus(",
         "bool MyMesh::executeLocalCli(",
         "void MyMesh::onMessageRecv(", "void MyMesh::onCommandDataRecv(",
         "void MyMesh::onCLICommandFrameRecv(", "void MyMesh::onSignedMessageRecv("))
     template = (ROOT / "tools/companion_cli_type3_test.cpp").read_text(encoding="utf-8")
+    header = (ROOT / "examples/companion_radio/MyMesh.h").read_text(encoding="utf-8")
+    fields = header[header.index("  struct AckTableEntry {"):header.index("  #define ADVERT_PATH_TABLE_SIZE")]
+    fields = scope(header, "enum class QuickReplyStatus") + ";\n" + fields
+    template = template.replace("// EXTRACTED_ACK_STORAGE", fields)
     assert template.count("// EXTRACTED_CONSTANTS") == 1
     assert template.count("// EXTRACTED_METHODS") == 1
     return template.replace("// EXTRACTED_CONSTANTS", defines).replace(

@@ -374,7 +374,7 @@ bool SerialBLEInterface::isReadBusy() const {
 }
 
 bool SerialBLEInterface::isWriteBusy() const {
-  return !mesh::timing::elapsedAtLeast(
+  return send_queue_len >= FRAME_QUEUE_SIZE || !mesh::timing::elapsedAtLeast(
       (uint32_t)millis(), (uint32_t)_last_write,
       (uint32_t)BLE_WRITE_MIN_INTERVAL);
 }

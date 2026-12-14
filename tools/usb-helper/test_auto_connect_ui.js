@@ -6,7 +6,7 @@ const {spawnSync}=require('node:child_process'),{pathToFileURL}=require('node:ur
 const {installApiMock}=require('./test_api_fixture'),{fullSettingsFixture}=require('./test_full_settings_fixture');
 const root=path.resolve(__dirname,'../..');
 const output=process.env.SMARTUI_AUTO_UI_OUTPUT?path.resolve(process.env.SMARTUI_AUTO_UI_OUTPUT):fs.mkdtempSync(path.join(os.tmpdir(),'smartui-auto-ui-'));
-const artifact=path.join(output,'SmartUI_USB_Helper_2.9.html');
+const artifact=path.join(output,'SmartUI_USB_Helper_2.10.html');
 const source=fs.readFileSync(path.join(__dirname,'test_ui.js'),'utf8');
 const start=source.indexOf('function installSerialMock('),end=source.indexOf('\nasync function fixture(',start);
 assert.ok(start>=0&&end>start,'Existing service mock boundary');
@@ -18,7 +18,7 @@ test.before(async()=>{
   assert.equal(rendered.status,0,rendered.stderr);
   const executablePath=[process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/google-chrome','/usr/bin/chromium'].filter(Boolean).find(p=>fs.existsSync(p));
   browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});
-  console.log('Autoconnect 2.9 browser artifacts: '+output);
+  console.log('Autoconnect 2.10 browser artifacts: '+output);
 });
 test.after(async()=>{await browser?.close();});
 

@@ -83,6 +83,20 @@ MeshCore Companion devices expose a BLE service with the following UUIDs:
 
 **Note**: MeshCore devices may disconnect after periods of inactivity. Implement auto-reconnect logic with exponential backoff.
 
+### Contact synchronization
+
+`CMD_GET_CONTACTS` (0x04) accepts an optional 32-bit little-endian Unix
+`since` value. Omit it or pass zero for a full list. `CONTACTS_START` reports
+the unfiltered contact count at the start, not a promised number of rows.
+Read until `END_OF_CONTACTS`, then store its 32-bit cursor for the next sync.
+If interrupted, keep the previous cursor and request the list again.
+
+SmartUI includes contacts modified **at** the cursor second as well as later
+ones. Merge by the full public key, including when a timestamp is unchanged.
+The cursor never advances past the start of a scan, so edits to earlier rows
+can be returned on the next sync. A cursor ahead of the device clock requests
+a full list. The wire format is unchanged; this is not a deletion log.
+
 ### BLE Write Type
 
 When writing commands to the RX characteristic, specify the write type:
@@ -291,7 +305,9 @@ Bytes 7+: Message Text (UTF-8, variable length)
 03 00 01 D2 02 96 49 48 65 6C 6C 6F
 ```
 
-**Response**: `PACKET_MSG_SENT` (0x06) on success
+**Response**: `PACKET_OK` (0x00) on successful queueing or `PACKET_ERROR`
+(0x01) on failure. This is not a recipient acknowledgment. Do not wait for
+`PACKET_MSG_SENT` or an ACK when sending channel text.
 
 ---
 
@@ -828,8 +844,13 @@ Bytes 6-9: Suggested Timeout (32-bit little-endian, milliseconds)
 **PACKET_ACK** (0x82):
 ```
 Byte 0: 0x82
-Bytes 1-6: ACK Code (6 bytes, hex)
+Bytes 1-4: Expected ACK from PACKET_MSG_SENT (4 bytes)
+Bytes 5-8: Elapsed time since submission (uint32 little-endian, milliseconds)
 ```
+
+The companion notification is **9 bytes total**. Match the four ACK bytes
+against the original direct message, not the extra bytes of an over-air ACK.
+An ACK is not a read receipt or proof that the recipient's phone synced.
 
 ### Error Codes
 
@@ -875,7 +896,7 @@ BLE implementations enqueue and deliver one protocol frame per BLE write/notific
      - `DEVICE_QUERY` → `PACKET_DEVICE_INFO`
      - `GET_CHANNEL` → `PACKET_CHANNEL_INFO`
      - `SET_CHANNEL` → `PACKET_OK` or `PACKET_ERROR`
-     - `SEND_CHANNEL_MESSAGE` → `PACKET_MSG_SENT`
+     - `SEND_CHANNEL_MESSAGE` → `PACKET_OK` or `PACKET_ERROR`
      - `GET_MESSAGE` → `PACKET_CHANNEL_MSG_RECV`, `PACKET_CONTACT_MSG_RECV`, `PACKET_CHANNEL_DATA_RECV`, or `PACKET_NO_MORE_MSGS`
      - `SEND_CHANNEL_DATA` → `PACKET_OK` or `PACKET_ERROR`
      - `GET_BATTERY` → `PACKET_BATTERY`
@@ -948,7 +969,7 @@ command = build_channel_message(channel_index, message, timestamp)
 
 # 2. Send command
 send_command(rx_char, command)
-response = wait_for_response(PACKET_MSG_SENT)
+response = wait_for_response(PACKET_OK)  # surface PACKET_ERROR as a failed command
 ```
 
 ### Receiving Messages

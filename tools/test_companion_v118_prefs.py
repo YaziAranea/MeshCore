@@ -207,6 +207,7 @@ def response_code():
 #include <cstring>
 #include <cstdint>
 #include <vector>
+#include "helpers/CompanionResponse.h"
 #define MAX_FRAME_SIZE 176
 #define MAX_PACKET_PAYLOAD 172
 #define RESP_SERVER_LOGIN_OK 0
@@ -225,7 +226,8 @@ struct MyMesh {
     }
   };
   Listener* _listener = nullptr;
-  uint32_t pending_login = 0, pending_status = 0, pending_telemetry = 0, pending_req = 0;
+  uint32_t pending_login = 0;
+  mesh::companion::PendingResponse<32> pending_status, pending_telemetry, pending_req;
   uint8_t out_frame[MAX_FRAME_SIZE + 1] = {};
   Serial serial; Serial* _serial = &serial;
   unsigned connections = 0;
@@ -241,9 +243,9 @@ int main() {
     if (len >= 4) { const uint32_t tag = 123; memcpy(data.data(), &tag, 4); }
     uint32_t peer; memcpy(&peer, contact.id.pub_key, 4);
     if (mode == 1) mesh.pending_login = peer;
-    if (mode == 2) mesh.pending_status = peer;
-    if (mode == 3) mesh.pending_telemetry = 123;
-    if (mode == 4) mesh.pending_req = 123;
+    if (mode == 2) mesh.pending_status.expect(contact.id.pub_key, 123);
+    if (mode == 3) mesh.pending_telemetry.expect(contact.id.pub_key, 123);
+    if (mode == 4) mesh.pending_req.expect(contact.id.pub_key, 123);
     mesh.onContactResponse(contact, data.data(), static_cast<uint8_t>(len));
     if (len < 4 || len > MAX_PACKET_PAYLOAD || (mode == 1 && len < 13))
       assert(mesh.serial.output.empty());
@@ -252,6 +254,31 @@ int main() {
   }
   MyMesh mesh;
   uint32_t peer; memcpy(&peer, contact.id.pub_key, 4);
+  // An older telemetry reply cannot consume the current status request.
+  auto reply = [&](const ContactInfo& source, uint32_t tag) {
+    uint8_t response[8] = {};
+    memcpy(response, &tag, 4);
+    mesh.serial.output.clear();
+    mesh.onContactResponse(source, response, sizeof(response));
+    assert(!mesh.serial.output.empty());
+    return mesh.serial.output.front();
+  };
+  mesh.pending_telemetry.expect(contact.id.pub_key, 21);
+  mesh.pending_status.expect(contact.id.pub_key, 22);
+  ContactInfo other=contact; other.id.pub_key[31]=7;
+  assert(reply(other,22)==PUSH_CODE_BINARY_RESPONSE);
+  assert(reply(contact,21)==PUSH_CODE_TELEMETRY_RESPONSE);
+  assert(reply(contact,21)==PUSH_CODE_BINARY_RESPONSE);
+  assert(reply(contact,22)==PUSH_CODE_STATUS_RESPONSE);
+  assert(reply(contact,22)==PUSH_CODE_BINARY_RESPONSE);
+  mesh.pending_status.expect(contact.id.pub_key, 23);
+  mesh.pending_status.expect(contact.id.pub_key, 24);
+  assert(reply(contact,23)==PUSH_CODE_BINARY_RESPONSE);
+  assert(reply(contact,24)==PUSH_CODE_STATUS_RESPONSE);
+  mesh.pending_status.expect(contact.id.pub_key, 25);
+  mesh.pending_status.clear();
+  assert(reply(contact,25)==PUSH_CODE_BINARY_RESPONSE);
+  assert(reply(contact,0)==PUSH_CODE_BINARY_RESPONSE);
   const uint8_t legacy[] = {1,2,3,4,'O','K'};
   mesh.pending_login = peer;
   mesh.onContactResponse(contact, legacy, sizeof(legacy));

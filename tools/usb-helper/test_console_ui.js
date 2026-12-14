@@ -7,7 +7,7 @@ const {spawnSync}=require('node:child_process'),{pathToFileURL}=require('node:ur
 const {installApiMock}=require('./test_api_fixture'),{fullSettingsFixture}=require('./test_full_settings_fixture');
 const root=path.resolve(__dirname,'../..');
 const output=process.env.SMARTUI_CONSOLE_UI_OUTPUT?path.resolve(process.env.SMARTUI_CONSOLE_UI_OUTPUT):fs.mkdtempSync(path.join(os.tmpdir(),'smartui-console-ui-'));
-const artifact=path.join(output,'SmartUI_USB_Helper_2.9.html');
+const artifact=path.join(output,'SmartUI_USB_Helper_2.10.html');
 // Reuse the existing service wire fixture without registering its browser tests.
 const serviceFixtureSource=fs.readFileSync(path.join(__dirname,'test_ui.js'),'utf8');
 const serviceStart=serviceFixtureSource.indexOf('function installSerialMock('),serviceEnd=serviceFixtureSource.indexOf('\nasync function fixture(',serviceStart);

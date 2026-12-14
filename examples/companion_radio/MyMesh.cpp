@@ -345,7 +345,7 @@ void MyMesh::writeDisabledFrame() {
   _serial->writeFrame(buf, 1);
 }
 
-void MyMesh::writeContactRespFrame(uint8_t code, const ContactInfo &contact) {
+bool MyMesh::writeContactRespFrame(uint8_t code, const ContactInfo &contact) {
   int i = 0;
   out_frame[i++] = code;
   memcpy(&out_frame[i], contact.id.pub_key, PUB_KEY_SIZE);
@@ -365,7 +365,24 @@ void MyMesh::writeContactRespFrame(uint8_t code, const ContactInfo &contact) {
   i += 4;
   memcpy(&out_frame[i], &contact.lastmod, 4);
   i += 4;
-  _serial->writeFrame(out_frame, i);
+  return _serial->writeFrame(out_frame, i) == static_cast<size_t>(i);
+}
+
+void MyMesh::tryStartContactSync() {
+  uint8_t reply[5] = {RESP_CODE_CONTACTS_START};
+  const uint32_t count = getNumContacts(); // total, NOT filtered count
+  memcpy(&reply[1], &count, 4);
+  if (_serial->writeFrame(reply, sizeof(reply)) != sizeof(reply)) return;
+
+  _iter = startContactsIterator();
+  _iter_remaining = count; // Don't grow a running list as new contacts arrive.
+  _iter_start_time = getRTCClock()->getCurrentTime();
+  // A cursor ahead of the RTC (for example after a correction) cannot
+  // safely filter a delta. Fall back to a complete list.
+  if (_iter_filter_since > _iter_start_time) _iter_filter_since = 0;
+  _most_recent_lastmod = 0;
+  _iter_start_pending = false;
+  _iter_started = true;
 }
 
 bool MyMesh::updateContactFromFrame(ContactInfo &contact, uint32_t& last_mod,
@@ -427,7 +444,8 @@ bool MyMesh::Frame::isDisplayableDirectMsg() const {
 }
 
 bool MyMesh::addToOfflineQueue(const uint8_t frame[], int len,
-                               uint32_t ui_generation, uint8_t ui_flags) {
+                               uint32_t ui_generation, uint8_t ui_flags,
+                               uint32_t room_sync_before) {
   if (frame == NULL || len <= 0 || len > MAX_FRAME_SIZE) return false;
 #if SMARTUI_CONNECTION_SELECTOR
   // Preserve local queue/UI generations without feeding the archived API.
@@ -447,6 +465,7 @@ bool MyMesh::addToOfflineQueue(const uint8_t frame[], int len,
         memcpy(offline_queue[offline_queue_len - 1].buf, frame, len);
         offline_queue[offline_queue_len - 1].ui_generation = ui_generation;
         offline_queue[offline_queue_len - 1].ui_flags = ui_flags;
+        offline_queue[offline_queue_len - 1].room_sync_before = room_sync_before;
         return true;
       }
       pos++;
@@ -458,6 +477,7 @@ bool MyMesh::addToOfflineQueue(const uint8_t frame[], int len,
     memcpy(offline_queue[offline_queue_len].buf, frame, len);
     offline_queue[offline_queue_len].ui_generation = ui_generation;
     offline_queue[offline_queue_len].ui_flags = ui_flags;
+    offline_queue[offline_queue_len].room_sync_before = room_sync_before;
     offline_queue_len++;
     return true;
   }
@@ -470,7 +490,27 @@ int MyMesh::peekOfflineQueue(uint8_t frame[], uint32_t& ui_generation,
 }
 
 void MyMesh::commitOfflineQueue() {
+  if (offline_queue_len && offline_queue[0].room_sync_before != UINT32_MAX)
+    scheduleContactsSave();
   mesh::companion::commitOfflineFrame(offline_queue, offline_queue_len);
+}
+
+bool MyMesh::getContactForSave(uint32_t idx, ContactInfo& contact) {
+  if (!getContactByIdx(idx, contact)) return false;
+  if (contact.type != ADV_TYPE_ROOM || !contact.sync_since) return true;
+  // The inbox lives in RAM. While a post is still queued, a reboot must
+  // resume at or before it, even if another setting triggers a contacts save.
+  // A shared six-byte wire prefix may only move the saved checkpoint BACK,
+  // never advance another room. Leave the live cursor alone.
+  for (int i = 0; i < offline_queue_len; ++i) {
+    const Frame& frame = offline_queue[i];
+    if (frame.room_sync_before >= contact.sync_since) continue;
+    const unsigned key_offset = frame.buf[0] == RESP_CODE_CONTACT_MSG_RECV_V3 ? 4 : 1;
+    if (frame.len >= key_offset + 6 &&
+        memcmp(frame.buf + key_offset, contact.id.pub_key, 6) == 0)
+      contact.sync_since = frame.room_sync_before;
+  }
+  return true;
 }
 
 uint32_t MyMesh::nextUiMessageGeneration() {
@@ -488,6 +528,7 @@ bool MyMesh::apiReceiveOfflineFrame(uint32_t generation) {
   if (!generation) return false;
   for (int index = 0; index < offline_queue_len; ++index) {
     if (offline_queue[index].ui_generation != generation) continue;
+    if (offline_queue[index].room_sync_before != UINT32_MAX) scheduleContactsSave();
     --offline_queue_len;
     for (int i = index; i < offline_queue_len; ++i) offline_queue[i] = offline_queue[i + 1];
     // Receipt only: no messageTransferState legacy read heuristic here.
@@ -595,7 +636,7 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
   if (rssi_i > 127) rssi_i = 127;
   last_rx_snr_q4 = (int8_t)snr_q4;
   last_rx_rssi = (int8_t)rssi_i;
-  last_rx_millis = millis();
+  have_rx_sample = true;
 
   if (_serial->isConnected() && len + 3 <= MAX_FRAME_SIZE) {
     int i = 0;
@@ -719,12 +760,16 @@ int MyMesh::getRecentlyHeard(AdvertPath dest[], int max_num) {
   return max_num;
 }
 
-static int sortNetworkStatusByRecent(const void* a, const void* b) {
-  uint32_t ta = ((const NetworkStatusEntry*)a)->recv_timestamp;
-  uint32_t tb = ((const NetworkStatusEntry*)b)->recv_timestamp;
-  if (tb > ta) return 1;
-  if (tb < ta) return -1;
-  return 0;
+uint32_t MyMesh::networkStatusSeconds() {
+  // Sample at least once per millis() cycle and carry the fractional second.
+  // No 64-bit division in the main loop, no expiry tied to RTC adjustments.
+  const uint32_t elapsed = (uint32_t)millis() - network_clock_ms;
+  if (elapsed >= 1000U) {
+    const uint32_t seconds = elapsed / 1000U;
+    network_clock_ms += seconds * 1000U;
+    network_clock_s += seconds;
+  }
+  return network_clock_s;
 }
 
 uint8_t MyMesh::getRouteStatusFlags(uint8_t path_len) const {
@@ -733,32 +778,34 @@ uint8_t MyMesh::getRouteStatusFlags(uint8_t path_len) const {
   return (path_len & 63) == 0 ? NETWORK_STATUS_DIRECT : NETWORK_STATUS_VIA_RELAY;
 }
 
+void MyMesh::noteNetworkSample(const uint8_t* key, const char* name, uint8_t type,
+                               uint8_t path_len, uint8_t flags) {
+  if (!have_rx_sample || !name || !name[0]) return;
+  // Move the updated row to the front. Equal-second entries keep their true
+  // arrival order and a full table drops the least recently heard row.
+  const size_t key_size = sizeof(network_status[0].pubkey_prefix);
+  int slot = 0;
+  while (slot < NETWORK_STATUS_TABLE_SIZE - 1 && network_status[slot].name[0] &&
+         memcmp(network_status[slot].pubkey_prefix, key, key_size) != 0) {
+    ++slot;
+  }
+  if (slot > 0) memmove(network_status + 1, network_status, slot * sizeof(network_status[0]));
+  NetworkStatusEntry& entry = network_status[0];
+  memcpy(entry.pubkey_prefix, key, key_size);
+  StrHelper::strzcpy(entry.name, name, sizeof(entry.name));
+  entry.heard_uptime_s = networkStatusSeconds();
+  entry.snr_q4 = last_rx_snr_q4;
+  entry.rssi = last_rx_rssi;
+  entry.type = type;
+  entry.path_len = path_len;
+  entry.flags = flags | getRouteStatusFlags(path_len);
+}
+
 void MyMesh::noteNetworkStatus(const ContactInfo& contact, uint8_t path_len) {
   if (contact.type != ADV_TYPE_REPEATER && contact.type != ADV_TYPE_CHAT) return;
-  if (last_rx_millis == 0) return;
-  NetworkStatusEntry* entry = network_status;
-  uint32_t oldest = 0xFFFFFFFF;
-  for (int i = 0; i < NETWORK_STATUS_TABLE_SIZE; i++) {
-    if (memcmp(network_status[i].pubkey_prefix, contact.id.pub_key,
-               sizeof(network_status[i].pubkey_prefix)) == 0) {
-      entry = &network_status[i];
-      break;
-    }
-    if (network_status[i].recv_timestamp < oldest) {
-      oldest = network_status[i].recv_timestamp;
-      entry = &network_status[i];
-    }
-  }
-  memcpy(entry->pubkey_prefix, contact.id.pub_key, sizeof(entry->pubkey_prefix));
-  StrHelper::strzcpy(entry->name, contact.name, sizeof(entry->name));
-  entry->recv_timestamp = getRTCClock()->getCurrentTime();
-  entry->snr_q4 = last_rx_snr_q4;
-  entry->rssi = last_rx_rssi;
-  entry->type = contact.type;
-  entry->path_len = path_len;
-  entry->flags = (contact.type == ADV_TYPE_REPEATER ? NETWORK_STATUS_REPEATER
-                                                    : NETWORK_STATUS_CLIENT_REPEAT_UNKNOWN) |
-                 getRouteStatusFlags(path_len);
+  noteNetworkSample(contact.id.pub_key, contact.name, contact.type, path_len,
+                    contact.type == ADV_TYPE_REPEATER ? NETWORK_STATUS_REPEATER
+                                                      : NETWORK_STATUS_CLIENT_REPEAT_UNKNOWN);
 }
 
 static uint32_t hashTrafficName(const char* name) {
@@ -786,42 +833,20 @@ static void splitChannelText(const char* fallback_name, const char* text,
 }
 
 void MyMesh::noteTrafficStatus(const char* name, uint8_t slot, uint8_t path_len, uint8_t flags) {
-  if (last_rx_millis == 0) return;
   uint32_t name_hash = hashTrafficName(name);
   uint8_t key[7] = {'T', slot, (uint8_t)name_hash, (uint8_t)(name_hash >> 8),
                     (uint8_t)(name_hash >> 16), (uint8_t)(name_hash >> 24), path_len};
-  NetworkStatusEntry* entry = network_status;
-  uint32_t oldest = 0xFFFFFFFF;
-  for (int i = 0; i < NETWORK_STATUS_TABLE_SIZE; i++) {
-    if (memcmp(network_status[i].pubkey_prefix, key, sizeof(key)) == 0) {
-      entry = &network_status[i];
-      break;
-    }
-    if (network_status[i].recv_timestamp < oldest) {
-      oldest = network_status[i].recv_timestamp;
-      entry = &network_status[i];
-    }
-  }
-  memcpy(entry->pubkey_prefix, key, sizeof(entry->pubkey_prefix));
-  StrHelper::strzcpy(entry->name, name, sizeof(entry->name));
-  entry->recv_timestamp = getRTCClock()->getCurrentTime();
-  entry->snr_q4 = last_rx_snr_q4;
-  entry->rssi = last_rx_rssi;
-  entry->type = ADV_TYPE_NONE;
-  entry->path_len = path_len;
-  entry->flags = flags | getRouteStatusFlags(path_len);
+  noteNetworkSample(key, name, ADV_TYPE_NONE, path_len, flags);
 }
 
 int MyMesh::getRecentNetworkStatus(NetworkStatusEntry dest[], int max_num,
-                                   uint32_t max_age_secs) {
+                                   uint32_t max_age_secs, uint8_t excluded_flags) {
   if (max_num > NETWORK_STATUS_TABLE_SIZE) max_num = NETWORK_STATUS_TABLE_SIZE;
-  qsort(network_status, NETWORK_STATUS_TABLE_SIZE, sizeof(network_status[0]),
-        sortNetworkStatusByRecent);
-  uint32_t now = getRTCClock()->getCurrentTime();
+  const uint32_t now = networkStatusSeconds();
   int count = 0;
   for (int i = 0; i < NETWORK_STATUS_TABLE_SIZE && count < max_num; i++) {
-    if (network_status[i].name[0] == 0 || network_status[i].recv_timestamp == 0) continue;
-    uint32_t age = network_status[i].recv_timestamp > now ? 0 : now - network_status[i].recv_timestamp;
+    if (network_status[i].name[0] == 0 || (network_status[i].flags & excluded_flags)) continue;
+    const uint32_t age = now - network_status[i].heard_uptime_s;
     if (age > max_age_secs) continue;
     dest[count++] = network_status[i];
   }
@@ -849,6 +874,7 @@ void MyMesh::noteChannelChat(const char* channel_name, mesh::Packet* pkt, const 
   splitChannelText(channel_name, text, entry->origin, sizeof(entry->origin),
                    entry->text, sizeof(entry->text));
   if (++recent_chat_revision == 0) ++recent_chat_revision;
+  entry->revision = recent_chat_revision;
 }
 
 int MyMesh::getRecentChannelMessages(RecentChatEntry dest[], int max_num) {
@@ -897,18 +923,14 @@ ContactInfo*  MyMesh::processAck(const uint8_t *data) {
     memcpy(&ack_crc, data, sizeof(ack_crc));
     _listener->onACKRecv(ack_crc);
   }
-  // see if matches any in a table
   for (int i = 0; i < EXPECTED_ACK_TABLE_SIZE; i++) {
-    if (expected_ack_table[i].ack != 0 &&
-        memcmp(data, &expected_ack_table[i].ack, 4) == 0) { // got an ACK from recipient
-      out_frame[0] = PUSH_CODE_SEND_CONFIRMED;
-      memcpy(&out_frame[1], data, 4);
-      uint32_t trip_time = _ms->getMillis() - expected_ack_table[i].msg_sent;
-      memcpy(&out_frame[5], &trip_time, 4);
-      _serial->writeFrame(out_frame, 9);
-
-      // NOTE: the same ACK can be received multiple times!
-      expected_ack_table[i].ack = 0; // clear expected hash, now that we have received ACK
+    AckTableEntry& entry = expected_ack_table[i];
+    if (entry.state == AckTableEntry::Waiting && memcmp(data, &entry.ack, 4) == 0) {
+      // Retire the RF wait exactly once. A refused serial write must not
+      // consume its notification or make a duplicate ACK fire it twice.
+      entry.sent_at_or_trip = static_cast<uint32_t>(_ms->getMillis()) - entry.msg_sent;
+      if (entry.notify_ui) quick_delivered = true;
+      entry.state = entry.notify_app ? AckTableEntry::Confirmed : AckTableEntry::Free;
       // Contact storage is mutable and compacts after deletion. Resolve the
       // immutable identity only when the ACK arrives instead of retaining a
       // pointer into that storage.
@@ -918,17 +940,74 @@ ContactInfo*  MyMesh::processAck(const uint8_t *data) {
   return checkConnectionsAck(data);
 }
 
-void MyMesh::recordExpectedAck(uint32_t expected_ack,
-                               const uint8_t recipient_pub_key[PUB_KEY_SIZE]) {
-  if (expected_ack == 0 || recipient_pub_key == NULL) return;
-  AckTableEntry& entry = expected_ack_table[next_ack_idx];
-  entry.msg_sent = _ms->getMillis();
-  entry.ack = expected_ack;
-  memcpy(entry.recipient_pub_key, recipient_pub_key, PUB_KEY_SIZE);
-  next_ack_idx = (next_ack_idx + 1) % EXPECTED_ACK_TABLE_SIZE;
+int MyMesh::findAckSlot() {
+  // Never evict an active wait or a notification blocked on its transport.
+  for (int n = 0; n < EXPECTED_ACK_TABLE_SIZE; ++n) {
+    const int i = (next_ack_idx + n) % EXPECTED_ACK_TABLE_SIZE;
+    if (expected_ack_table[i].state == AckTableEntry::Free) return i;
+  }
+  return -1;
 }
 
-void MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packet *pkt,
+mesh::Packet* MyMesh::submittedPacket(int queued_before) {
+  // StaticPoolPacketManager appends synchronously. Remember the packet, not
+  // the queue ordinal: later priority scheduling can change the send order.
+  return _mgr->getOutboundTotal() == queued_before + 1
+      ? _mgr->getOutboundByIdx(queued_before) : nullptr;
+}
+
+void MyMesh::recordExpectedAck(int slot, uint32_t expected_ack,
+                               const uint8_t recipient_pub_key[PUB_KEY_SIZE], mesh::Packet* packet) {
+  AckTableEntry& entry = expected_ack_table[slot];
+  entry.packet = packet;
+  entry.state = AckTableEntry::Queued;
+  entry.msg_sent = static_cast<uint32_t>(_ms->getMillis());
+  entry.ack = expected_ack;
+  entry.notify_app = _serial && _serial->isConnected();
+  entry.notify_ui = false;
+  entry.session = _serial ? _serial->sessionGeneration() : 0;
+  memcpy(entry.recipient_pub_key, recipient_pub_key, PUB_KEY_SIZE);
+  next_ack_idx = (slot + 1) % EXPECTED_ACK_TABLE_SIZE;
+}
+
+void MyMesh::finishOutbound(mesh::Packet* packet, bool success) {
+  if (packet && quick_packet == packet) {
+    quick_packet = nullptr;
+    quick_status = success ? QuickReplyStatus::Sent : QuickReplyStatus::Failed;
+  }
+  for (auto& entry : expected_ack_table) {
+    if (entry.state != AckTableEntry::Queued || entry.packet != packet) continue;
+    entry.packet = nullptr;
+    entry.sent_at_or_trip = static_cast<uint32_t>(_ms->getMillis());
+    entry.state = success ? AckTableEntry::Waiting : AckTableEntry::Free;
+    break;
+  }
+}
+
+void MyMesh::serviceAckNotifications() {
+  const uint32_t now = static_cast<uint32_t>(_ms->getMillis());
+  bool attempted = false;
+  for (auto& entry : expected_ack_table) {
+    // Bound unanswered waits from actual TX, not from admission to the
+    // duty-limited queue. Unsigned subtraction also covers clock rollover.
+    if (entry.state == AckTableEntry::Waiting &&
+        now - entry.sent_at_or_trip >= 300000UL) entry.state = AckTableEntry::Free;
+    if (entry.state != AckTableEntry::Confirmed) continue;
+    if (!_serial || !_serial->isConnected() || entry.session != _serial->sessionGeneration()) {
+      entry.state = AckTableEntry::Free;   // never replay into another session
+      continue;
+    }
+    if (attempted || _serial->isWriteBusy()) continue;
+    attempted = true;
+    uint8_t frame[9] = {PUSH_CODE_SEND_CONFIRMED};
+    memcpy(frame + 1, &entry.ack, 4);
+    memcpy(frame + 5, &entry.sent_at_or_trip, 4);
+    if (_serial->writeFrame(frame, sizeof(frame)) == sizeof(frame))
+      entry.state = AckTableEntry::Free;
+  }
+}
+
+bool MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packet *pkt,
                           uint32_t sender_timestamp, const uint8_t *extra, int extra_len, const char *text) {
   int i = 0;
   if (app_target_ver >= 3) {
@@ -964,7 +1043,9 @@ void MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
 #endif
   const bool queued = addToOfflineQueue(
       out_frame, i, ui_generation,
-      should_display ? UI_MSG_FLAG_DIRECT : UI_MSG_FLAG_NONE);
+      should_display ? UI_MSG_FLAG_DIRECT : UI_MSG_FLAG_NONE,
+      txt_type == TXT_TYPE_SIGNED_PLAIN ? from.sync_since : UINT32_MAX);
+  if (!queued) inbox_overflow = true;
 
   if (queued && _serial->isConnected()) {
     uint8_t frame[1];
@@ -988,6 +1069,7 @@ void MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
     _listener->onMessageRecv(pkt, from, txt_type, sender_timestamp, text);
     _listener->onQueueSizeChanged(offline_queue_len);
   }
+  return queued;
 }
 
 bool MyMesh::filterRecvFloodPacket(mesh::Packet* packet) {
@@ -1040,7 +1122,7 @@ void MyMesh::onMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t 
                            const char *text) {
   markConnectionActive(from); // in case this is from a server, and we have a connection
   noteNetworkStatus(from, pkt && pkt->isRouteFlood() ? pkt->path_len : OUT_PATH_UNKNOWN);
-  queueMessage(from, TXT_TYPE_PLAIN, pkt, sender_timestamp, NULL, 0, text);
+  incoming_text_accepted = queueMessage(from, TXT_TYPE_PLAIN, pkt, sender_timestamp, NULL, 0, text);
 }
 
 void MyMesh::onCommandDataRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t sender_timestamp,
@@ -1071,9 +1153,10 @@ void MyMesh::onSignedMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uin
                                  const uint8_t *sender_prefix, const char *text) {
   markConnectionActive(from);
   noteNetworkStatus(from, pkt && pkt->isRouteFlood() ? pkt->path_len : OUT_PATH_UNKNOWN);
-  // from.sync_since change needs to be persisted
-  scheduleContactsSave();
-  queueMessage(from, TXT_TYPE_SIGNED_PLAIN, pkt, sender_timestamp, sender_prefix, 4, text);
+  // BaseChatMesh advances the live cursor only on admission. Persist the
+  // corresponding checkpoint when the companion accepts the queued frame.
+  incoming_text_accepted = queueMessage(from, TXT_TYPE_SIGNED_PLAIN, pkt,
+                                        sender_timestamp, sender_prefix, 4, text);
 }
 
 void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint32_t timestamp,
@@ -1271,13 +1354,7 @@ void MyMesh::onContactResponse(const ContactInfo &contact, const uint8_t *data, 
       i += 6; // pub_key_prefix
     }
     _serial->writeFrame(out_frame, i);
-  } else if (len > 4 && // check for status response
-             pending_status &&
-             memcmp(&pending_status, contact.id.pub_key, 4) == 0 // legacy matching scheme
-                                                                 // FUTURE: tag == pending_status
-  ) {
-    pending_status = 0;
-
+  } else if (len > 4 && pending_status.take(contact.id.pub_key, tag)) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_STATUS_RESPONSE;
     out_frame[i++] = 0; // reserved
@@ -1286,9 +1363,7 @@ void MyMesh::onContactResponse(const ContactInfo &contact, const uint8_t *data, 
     memcpy(&out_frame[i], &data[4], len - 4);
     i += (len - 4);
     _serial->writeFrame(out_frame, i);
-  } else if (len > 4 && tag == pending_telemetry) {  // check for matching response tag
-    pending_telemetry = 0;
-
+  } else if (len > 4 && pending_telemetry.take(contact.id.pub_key, tag)) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_TELEMETRY_RESPONSE;
     out_frame[i++] = 0; // reserved
@@ -1297,9 +1372,7 @@ void MyMesh::onContactResponse(const ContactInfo &contact, const uint8_t *data, 
     memcpy(&out_frame[i], &data[4], len - 4);
     i += (len - 4);
     _serial->writeFrame(out_frame, i);
-  } else if (len > 4 && tag == pending_req) {  // check for matching response tag
-    pending_req = 0;
-
+  } else if (len > 4 && pending_req.take(contact.id.pub_key, tag)) {
     int i = 0;
     out_frame[i++] = PUSH_CODE_BINARY_RESPONSE;
     out_frame[i++] = 0; // reserved
@@ -1325,9 +1398,7 @@ bool MyMesh::onContactPathRecv(ContactInfo& contact, uint8_t* in_path, uint8_t i
     uint32_t tag;
     memcpy(&tag, extra, 4);
 
-    if (tag == pending_discovery) {  // check for matching response tag)
-      pending_discovery = 0;
-
+    if (pending_discovery.take(contact.id.pub_key, tag)) {
       if (!mesh::Packet::isValidPathLen(in_path_len) || !mesh::Packet::isValidPathLen(out_path_len)) {
         MESH_DEBUG_PRINTLN("onContactPathRecv, invalid path sizes: %d, %d", in_path_len, out_path_len);
       } else {
@@ -1445,8 +1516,6 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   offline_queue_len = 0;
   app_target_ver = 0;
   clearPendingReqs();
-  memset(expected_ack_table, 0, sizeof(expected_ack_table));
-  next_ack_idx = 0;
   sign_data = NULL;
   dirty_contacts.clear();
   storage_recovery_required = false;
@@ -1460,7 +1529,6 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   link_test.worst_snr_q4 = 127;
   last_rx_snr_q4 = 0;
   last_rx_rssi = 0;
-  last_rx_millis = 0;
   recent_chat_head = 0;
   channel_busy_ms = 0;
   channel_busy_sample_ms = millis();
@@ -2128,7 +2196,10 @@ void MyMesh::resetLocalAppSession() {
   resetSmartUiCliSession();
   last_local_session_generation = _serial ? _serial->sessionGeneration() : 0;
   _iter_started = false;
+  _iter_start_pending = false;
   _iter_filter_since = 0;
+  _iter_start_time = 0;
+  _iter_remaining = 0;
   _most_recent_lastmod = 0;
   app_target_ver = 0;
   clearPendingReqs();
@@ -2208,6 +2279,7 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
     MESH_DEBUG_PRINTLN("App %s connected", app_name);
 
     _iter_started = false; // stop any left-over ContactsIterator
+    _iter_start_pending = false;
     int i = 0;
     out_frame[i++] = RESP_CODE_SELF_INFO;
     out_frame[i++] = ADV_TYPE_CHAT; // what this node Advert identifies as (maybe node's pronouns too?? :-)
@@ -2259,6 +2331,12 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       text[tlen] = 0; // ensure null
       int result;
       uint32_t expected_ack;
+      const int slot = txt_type == TXT_TYPE_PLAIN ? findAckSlot() : -1;
+      if (txt_type == TXT_TYPE_PLAIN && slot < 0) {
+        writeErrFrame(ERR_CODE_TABLE_FULL);
+        return;
+      }
+      const int queued_before = _mgr->getOutboundTotal();
       if (txt_type == TXT_TYPE_CLI_DATA || txt_type == TXT_TYPE_CLI_COMMAND) {
         msg_timestamp = getRTCClock()->getCurrentTimeUnique(); // Use node's RTC instead of app timestamp to avoid tripping replay protection
         result = sendCommandData(*recipient, msg_timestamp, attempt, txt_type, text, est_timeout);
@@ -2266,11 +2344,11 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       } else {
         result = sendMessage(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout);
       }
-      // TODO: add expected ACK to table
-      if (result == MSG_SEND_FAILED) {
+      mesh::Packet* packet = submittedPacket(queued_before);
+      if (result == MSG_SEND_FAILED || !packet) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
-        recordExpectedAck(expected_ack, recipient->id.pub_key);
+        if (slot >= 0) recordExpectedAck(slot, expected_ack, recipient->id.pub_key, packet);
 
         out_frame[0] = RESP_CODE_SENT;
         out_frame[1] = (result == MSG_SEND_SENT_FLOOD) ? 1 : 0;
@@ -2361,7 +2439,7 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       writeErrFrame(ERR_CODE_TABLE_FULL);
     }
   } else if (cmd_frame[0] == CMD_GET_CONTACTS) { // get Contact list
-    if (_iter_started) {
+    if (_iter_started || _iter_start_pending) {
       writeErrFrame(ERR_CODE_BAD_STATE); // iterator is currently busy
     } else {
       if (len >= 5) { // has optional 'since' param
@@ -2370,16 +2448,9 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
         _iter_filter_since = 0;
       }
 
-      uint8_t reply[5];
-      reply[0] = RESP_CODE_CONTACTS_START;
-      uint32_t count = getNumContacts(); // total, NOT filtered count
-      memcpy(&reply[1], &count, 4);
-      _serial->writeFrame(reply, 5);
-
-      // start iterator
-      _iter = startContactsIterator();
-      _iter_started = true;
-      _most_recent_lastmod = 0;
+      // Backpressure must not turn a rejected START into a headerless list.
+      _iter_start_pending = true;
+      if (!_serial->isWriteBusy()) tryStartContactSync();
     }
   } else if (cmd_frame[0] == CMD_SET_ADVERT_NAME && len >= 2) {
     const NodePrefs before = _prefs;
@@ -2499,6 +2570,7 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
     if (recipient) {
       const ContactInfo previous_contact = *recipient;
       if (!updateContactFromFrame(*recipient, last_mod, cmd_frame, len)) {
+        *recipient = previous_contact;
         writeErrFrame(ERR_CODE_ILLEGAL_ARG);
         return;
       }
@@ -2517,7 +2589,24 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       }
       contact.lastmod = last_mod;
       contact.sync_since = 0;
-      if (addContact(contact)) {
+      if (contact.type != ADV_TYPE_NONE && getNumContacts() >= MAX_CONTACTS) {
+        // The normal allocator fires onContactOverwrite immediately. Instead
+        // keep the displaced entry in this synchronous transaction's snapshot.
+        ContactInfo* slot = oldestReplaceableContact();
+        if (!slot) {
+          writeErrFrame(ERR_CODE_TABLE_FULL);
+          return;
+        }
+        const ContactInfo displaced = *slot;
+        *slot = contact;
+        if (!saveContacts()) {
+          *slot = displaced;
+          writeErrFrame(ERR_CODE_FILE_IO_ERROR);
+          return;
+        }
+        onContactOverwrite(displaced.id.pub_key);
+        writeOKFrame();
+      } else if (addContact(contact)) {
         if (saveContacts()) {
           writeOKFrame();
         } else {
@@ -2792,12 +2881,12 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
     } else {
         mesh::LocalIdentity identity;
         identity.readFrom(&cmd_frame[1], 64);
-        if (_store->saveMainIdentity(identity)) {
+        // Commit deferred edits before changing identity. Keep the complete
+        // RAM book: rereading the file here could replace it with a prefix.
+        if (flushPendingStorage() && _store->saveMainIdentity(identity)) {
           self_id = identity;
+          resetContactIdentityState();
           writeOKFrame();
-          // re-load contacts, to invalidate ecdh shared_secrets
-          resetContacts();
-          _store->loadContacts(this);
         } else {
           writeErrFrame(ERR_CODE_FILE_IO_ERROR);
         }
@@ -2865,8 +2954,8 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
-        clearPendingReqs();
-        pending_req = tag; // match this to onContactResponse()
+        pending_login = 0;
+        pending_req.expect(recipient->id.pub_key, tag);
         out_frame[0] = RESP_CODE_SENT;
         out_frame[1] = (result == MSG_SEND_SENT_FLOOD) ? 1 : 0;
         memcpy(&out_frame[2], &tag, 4);
@@ -2885,9 +2974,8 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
-        clearPendingReqs();
-        // FUTURE:  pending_status = tag;  // match this in onContactResponse()
-        memcpy(&pending_status, recipient->id.pub_key, 4); // legacy matching scheme
+        pending_login = 0;
+        pending_status.expect(recipient->id.pub_key, tag);
         out_frame[0] = RESP_CODE_SENT;
         out_frame[1] = (result == MSG_SEND_SENT_FLOOD) ? 1 : 0;
         memcpy(&out_frame[2], &tag, 4);
@@ -2916,8 +3004,8 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
-        clearPendingReqs();
-        pending_discovery = tag; // match this in onContactResponse()
+        pending_login = 0;
+        pending_discovery.expect(recipient->id.pub_key, tag);
         out_frame[0] = RESP_CODE_SENT;
         out_frame[1] = (result == MSG_SEND_SENT_FLOOD) ? 1 : 0;
         memcpy(&out_frame[2], &tag, 4);
@@ -2936,8 +3024,8 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
-        clearPendingReqs();
-        pending_telemetry = tag; // match this in onContactResponse()
+        pending_login = 0;
+        pending_telemetry.expect(recipient->id.pub_key, tag);
         out_frame[0] = RESP_CODE_SENT;
         out_frame[1] = (result == MSG_SEND_SENT_FLOOD) ? 1 : 0;
         memcpy(&out_frame[2], &tag, 4);
@@ -2980,8 +3068,8 @@ void MyMesh::handleStandardCmdFrame(size_t len) {
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
-        clearPendingReqs();
-        pending_req = tag; // match this in onContactResponse()
+        pending_login = 0;
+        pending_req.expect(recipient->id.pub_key, tag);
         out_frame[0] = RESP_CODE_SENT;
         out_frame[1] = (result == MSG_SEND_SENT_FLOOD) ? 1 : 0;
         memcpy(&out_frame[2], &tag, 4);
@@ -3596,26 +3684,34 @@ void MyMesh::checkSerialInterface() {
 #endif
   if (len > 0) {
     handleCmdFrame(len);
-  } else if (_iter_started              // check if our ContactsIterator is 'running'
-             && !_serial->isWriteBusy() // don't spam the Serial Interface too quickly!
-  ) {
+  } else if (_iter_start_pending && !_serial->isWriteBusy()) {
+    tryStartContactSync();
+  } else if (_iter_started && !_serial->isWriteBusy()) {
+    // isWriteBusy is only a hint. Commit the cursor after acceptance, never
+    // after a rejected write. A filtered-out record needs no transport slot.
+    ContactsIterator next = _iter;
     ContactInfo contact;
-    if (_iter.hasNext(this, contact)) {
-      if (contact.lastmod > _iter_filter_since) { // apply the 'since' filter
-        writeContactRespFrame(RESP_CODE_CONTACT, contact);
+    if (_iter_remaining && next.hasNext(this, contact)) {
+      // RTC timestamps have one-second resolution. Replaying the boundary
+      // (including zero for a full scan) is necessary for same-second edits.
+      if (contact.lastmod >= _iter_filter_since) {
+        if (!writeContactRespFrame(RESP_CODE_CONTACT, contact)) return;
         if (contact.lastmod > _most_recent_lastmod) {
-          _most_recent_lastmod = contact.lastmod; // save for the RESP_CODE_END_OF_CONTACTS frame
+          _most_recent_lastmod = contact.lastmod;
         }
       }
-    } else { // EOF
+      _iter = next;
+      --_iter_remaining;
+    } else {
+      // A late update to an already-scanned contact can precede the last
+      // row's timestamp. Never advance the next delta beyond scan start.
+      uint32_t cursor = _most_recent_lastmod;
+      if (cursor > _iter_start_time) cursor = _iter_start_time;
+      if (getRTCClock()->getCurrentTime() < _iter_start_time) cursor = 0;
       out_frame[0] = RESP_CODE_END_OF_CONTACTS;
-      memcpy(&out_frame[1], &_most_recent_lastmod,
-             4); // include the most recent lastmod, so app can update their 'since'
-      _serial->writeFrame(out_frame, 5);
-      _iter_started = false;
+      memcpy(&out_frame[1], &cursor, 4);
+      if (_serial->writeFrame(out_frame, 5) == 5) _iter_started = false;
     }
-  //} else if (!_serial->isWriteBusy()) {
-  //  checkConnections();    // TODO - deprecate the 'Connections' stuff
   }
 }
 
@@ -3627,7 +3723,12 @@ bool MyMesh::supportsPeriodicAgcReset() const {
 #endif
 }
 
+void MyMesh::logTxFail(mesh::Packet* packet, int) {
+  finishOutbound(packet, false);
+}
+
 void MyMesh::logTx(mesh::Packet* packet, int len) {
+  finishOutbound(packet, true);
   // This hook runs after actual TX completion, not when a message is merely
   // queued. Protect long routes and replies even after a TX-budget delay.
   const uint32_t airtime = _radio->getEstAirtimeFor(MAX_TRANS_UNIT);
@@ -3674,6 +3775,7 @@ void MyMesh::servicePeriodicAgcReset(bool allow_start) {
 void MyMesh::loop() {
   // Observe an OFF toggle before the driver's next maintenance step.
   servicePeriodicAgcReset(false);
+  (void)networkStatusSeconds();  // Advance through millis() wraps even on a quiet node.
 #if SMARTUI_CONNECTION_SELECTOR
   if (_serial) {
     const uint32_t generation = _serial->sessionGeneration();
@@ -3702,6 +3804,7 @@ void MyMesh::loop() {
   }
 
   BaseChatMesh::loop();
+  serviceAckNotifications();
   sampleChannelBusy();
 
   if (_cli_rescue) {
@@ -3869,17 +3972,21 @@ bool MyMesh::sendQuickReplyToChannel(uint16_t list_idx, const char* text) {
 }
 
 bool MyMesh::sendQuickReplyToChannelId(uint8_t channel_idx, const char* text) {
-  if (text == NULL || text[0] == 0) return false;
+  if (text == NULL || text[0] == 0 || quick_packet ||
+      quick_status != QuickReplyStatus::Idle) return false;
   ChannelDetails channel;
   if (!getChannel(channel_idx, channel) || channel.name[0] == 0) return false;
-  bool sent = sendGroupMessage(getRTCClock()->getCurrentTime(), channel.channel,
-                               _prefs.node_name, text, strlen(text));
-  if (sent) {
-    char local_text[160];
-    snprintf(local_text, sizeof(local_text), "%s: %s", _prefs.node_name, text);
-    noteChannelChat(channel.name, NULL, local_text, channel_idx);
-  }
-  return sent;
+  const int queued_before = _mgr->getOutboundTotal();
+  if (!sendGroupMessage(getRTCClock()->getCurrentTime(), channel.channel,
+                        _prefs.node_name, text, strlen(text))) return false;
+  quick_packet = submittedPacket(queued_before);
+  if (!quick_packet) return false;
+  quick_channel_id = channel_idx;
+  memcpy(quick_channel_key, channel.channel.secret, sizeof(quick_channel_key));
+  memcpy(quick_author, _prefs.node_name, sizeof(quick_author));
+  for (auto& entry : expected_ack_table) entry.notify_ui = false;
+  quick_delivered = false;
+  return true;
 }
 
 bool MyMesh::sendQuickReplyToContact(uint16_t list_idx, const char* text) {
@@ -3889,16 +3996,52 @@ bool MyMesh::sendQuickReplyToContact(uint16_t list_idx, const char* text) {
 }
 
 bool MyMesh::sendQuickReplyToContactPubKey(const uint8_t pub_key[PUB_KEY_SIZE], const char* text) {
-  if (pub_key == NULL || text == NULL || text[0] == 0) return false;
+  if (pub_key == NULL || text == NULL || text[0] == 0 || quick_packet ||
+      quick_status != QuickReplyStatus::Idle) return false;
   ContactInfo* recipient = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
   if (recipient == NULL || recipient->type != ADV_TYPE_CHAT) return false;
+  const int slot = findAckSlot();
+  if (slot < 0) return false;
+  const int queued_before = _mgr->getOutboundTotal();
   uint32_t expected_ack = 0;
   uint32_t est_timeout = 0;
   int result = sendMessage(*recipient, getRTCClock()->getCurrentTimeUnique(), 0,
                            text, expected_ack, est_timeout);
-  if (result == MSG_SEND_FAILED) return false;
-  recordExpectedAck(expected_ack, recipient->id.pub_key);
+  mesh::Packet* packet = submittedPacket(queued_before);
+  if (result == MSG_SEND_FAILED || !packet) return false;
+  recordExpectedAck(slot, expected_ack, recipient->id.pub_key, packet);
+  quick_packet = packet;
+  quick_channel_id = 0xff;
+  quick_delivered = false;
+  // A late ACK for an older message must not confirm the current UI draft.
+  for (auto& entry : expected_ack_table) entry.notify_ui = false;
+  expected_ack_table[slot].notify_ui = true;
   return true;
+}
+
+MyMesh::QuickReplyStatus MyMesh::takeQuickReplyStatus(const char* queued_text) {
+  const QuickReplyStatus status = quick_status;
+  quick_status = QuickReplyStatus::Idle;
+  if (status == QuickReplyStatus::Idle && quick_delivered) {
+    quick_delivered = false;
+    return QuickReplyStatus::Delivered;
+  }
+  if (status == QuickReplyStatus::Sent && quick_channel_id != 0xff && queued_text) {
+    // Recheck channel identity: a companion may have edited this slot
+    // while the dispatcher was waiting for airtime.
+    ChannelDetails channel;
+    if (getChannel(quick_channel_id, channel) &&
+        memcmp(channel.channel.secret, quick_channel_key, sizeof(quick_channel_key)) == 0) {
+      char local_text[MAX_TEXT_LEN + 1];
+      snprintf(local_text, sizeof(local_text), "%s: %s", quick_author, queued_text);
+      noteChannelChat(channel.name, NULL, local_text, quick_channel_id);
+    }
+  }
+  if (status != QuickReplyStatus::Idle) {
+    quick_channel_id = 0xff;
+    memset(quick_channel_key, 0, sizeof(quick_channel_key));
+  }
+  return status;
 }
 
 // To check if there is pending work

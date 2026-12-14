@@ -28,7 +28,7 @@ def main():
 #define OUT_PATH_UNKNOWN 255
 namespace mesh { struct Packet { uint8_t path_len=1; bool isRouteFlood(){return true;} float getSNR(){return 3;} }; }
 struct RecentChatEntry {
- uint32_t recv_timestamp=0; uint8_t path_len=0,flags=0; int8_t snr_q4=0,rssi=0;
+ uint32_t recv_timestamp=0,revision=0; uint8_t path_len=0,flags=0; int8_t snr_q4=0,rssi=0;
  char origin[32]={},text[160]={}; uint8_t channel_idx=255,channel_identity[32]={};
 };
 struct ChannelDetails { struct {uint8_t secret[32]={};} channel; };
@@ -76,10 +76,15 @@ int main(){
  m.noteChannelChat("one",nullptr,"other channel",1);
  CHECK(m.recent_chat_revision==2); // Same second still invalidates the UI cache.
  CHECK(m.getRecentChannelMessagesForChannel(rows,12,m.channels[0].channel.secret)==1);
- CHECK(!strcmp(rows[0].text,"before clock sync"));
+ CHECK(!strcmp(rows[0].text,"before clock sync") && rows[0].revision==1);
+ m.noteChannelChat("zero",nullptr,"same second",0);
+ CHECK(m.getRecentChannelMessagesForChannel(rows,12,m.channels[0].channel.secret)==2);
+ CHECK(rows[0].revision==3 && rows[1].revision==1);
+ m.noteChannelChat("one",nullptr,"other channel",1);
  m.channels[0].channel.secret[0]=3; // Reassigned slot must not expose old messages.
  CHECK(m.getRecentChannelMessagesForChannel(rows,12,m.channels[0].channel.secret)==0);
- CHECK(m.getRecentChannelMessagesForChannel(rows,12,m.channels[2].channel.secret)==1);
+ CHECK(m.getRecentChannelMessagesForChannel(rows,12,m.channels[2].channel.secret)==2);
+ CHECK(rows[0].revision==3);
  CHECK(m.getRecentChannelMessages(rows,1)==1 && !strcmp(rows[0].text,"other channel"));
  CHECK(m.getRecentChannelMessages(nullptr,12)==0);
  CHECK(m.getRecentChannelMessages(rows,-1)==0);
@@ -88,6 +93,7 @@ int main(){
  CHECK(!strcmp(rows[11].text,"message18"));
  m.recent_chat_revision=0xffffffffU;m.noteChannelChat("one",nullptr,"rollover",1);
  CHECK(m.recent_chat_revision==1);
+ CHECK(m.getRecentChannelMessages(rows,1)==1 && rows[0].revision==1);
  CHECK(!m.getQuickReplyOverride(0)[0] && !m.getQuickReplyOverride(99)[0]);
  CHECK(m.setQuickReplyOverride(0,"На месте") && !strcmp(m.getQuickReplyOverride(0),"На месте"));
  CHECK(m.save_count==1 && !strcmp(m.stored.quick_replies[0],"На месте"));
@@ -156,6 +162,8 @@ int main(){
 }
 '''
     print(run_cpp(send_code, args.out.resolve(), 'group_text_budget'), end='')
+    from test_network_status_age import run as check_network_age
+    check_network_age(args.out.resolve())
 
 
 if __name__ == '__main__':

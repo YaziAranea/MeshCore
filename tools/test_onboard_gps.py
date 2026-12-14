@@ -111,6 +111,7 @@ SOURCE = r'''
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 #include <helpers/sensors/OptionalUartNmeaLocationProvider.h>
 #include <helpers/sensors/EnvironmentSensorManager.h>
+#include <helpers/CommonGpsPrefs.h>
 #include <Wire.h>
 uint32_t now_ms=0;
 int pin_values[64]={};
@@ -251,6 +252,87 @@ public:
   void dropProvider(){_location=nullptr;gps_detected=false;}
 };
 
+// Exercise the real companion apply hook, common GPS preferences and manager.
+// Only the preferences backing store is a fixture; restore uses the same hook.
+struct GpsPrefs : CommonGpsPrefs {
+  bool enabled=true;
+  uint32_t period=0, gps_interval=60;
+  uint8_t gps_source=0;
+  void structure() override {}
+  bool isGpsEnabled() const override { return enabled; }
+  void setGpsEnabled(bool value) override { enabled=value; }
+  uint32_t getGpsPeriod() const override { return period; }
+  void setGpsPeriod(uint32_t value) override { period=value; }
+  CommonGpsPrefs* getGpsPrefs() { return this; }
+};
+struct Companion {
+  SensorManager& sensors;
+  GpsPrefs _prefs;
+  static constexpr uint8_t GPS_SOURCE_HW=0;
+  explicit Companion(SensorManager& s):sensors(s){}
+  /* APPLY_GPS_PREFS */
+};
+static void testCompanionInterval() {
+  now_ms=0xfffff000U;
+  Serial1.input.clear();TestClock clock;
+#if SMARTUI_OPTIONAL_UART_GPS
+  OptionalUartNmeaLocationProvider<TestUart> gps(Serial1,&clock,PIN_GPS_RX,PIN_GPS_TX,13);
+#else
+  NmeaGpsDriver driver(Serial1);
+  MicroNMEALocationProvider gps(driver,&clock);
+#endif
+  TestManager manager(gps);CHECK(manager.begin());
+  Companion node(manager);
+  node.applyGpsPrefs();manager.loop(); // No fix yet: must not wait a full minute.
+  CHECK(manager.awake() && gps.getGpsPeriod()==0);
+  auto fix=[&](uint32_t elapsed, const char* lat) {
+    now_ms+=elapsed;
+    Serial1.feed(sentence(std::string("GNGGA,120000.00,")+lat+
+                          ",N,03737.000,E,1,08,1.0,123.0,M,0.0,M,,"));
+    manager.loop();CHECK(gps.isValid());
+  };
+  fix(1000,"5545.000");CHECK(std::fabs(manager.node_lat-55.75)<0.00001);
+  fix(1000,"5530.000");CHECK(std::fabs(manager.node_lat-55.75)<0.00001);
+  fix(58000,"5515.000");CHECK(std::fabs(manager.node_lat-55.75)<0.00001);
+  fix(1000,"5530.000");CHECK(std::fabs(manager.node_lat-55.50)<0.00001);
+  // Shortening a live interval does not leave the old deadline in force.
+  node._prefs.gps_interval=0;node.applyGpsPrefs();
+  fix(1000,"5515.000");CHECK(std::fabs(manager.node_lat-55.25)<0.00001);
+  fix(999,"5530.000");CHECK(std::fabs(manager.node_lat-55.25)<0.00001);
+  fix(1,"5530.000");CHECK(std::fabs(manager.node_lat-55.50)<0.00001);
+  // Reapplying preferences may leave a cached previous fix while the receiver
+  // is reacquiring. Do not spend a full day waiting on that old sample.
+  node._prefs.gps_interval=86400;node.applyGpsPrefs();manager.loop();
+  fix(1000,"5545.000");CHECK(std::fabs(manager.node_lat-55.75)<0.00001);
+  fix(86399999U,"5515.000");CHECK(std::fabs(manager.node_lat-55.75)<0.00001);
+  fix(1,"5530.000");CHECK(std::fabs(manager.node_lat-55.50)<0.00001);
+  // A rollback can reapply unchanged settings. Preserve both a live fix and
+  // the original interval: no early copy and no postponement on reapply.
+  const unsigned begins = Serial1.begins, ends = Serial1.ends;
+  node.applyGpsPrefs();manager.loop();
+  CHECK(gps.isValid() && Serial1.begins==begins && Serial1.ends==ends);
+  fix(1000,"5515.000");CHECK(std::fabs(manager.node_lat-55.50)<0.00001);
+  fix(86398999U,"5545.000");CHECK(std::fabs(manager.node_lat-55.50)<0.00001);
+  fix(1,"5515.000");CHECK(std::fabs(manager.node_lat-55.25)<0.00001);
+  fix(1,"5530.000");CHECK(std::fabs(manager.node_lat-55.25)<0.00001);
+  // A three-sample clock qualification must not start over on reapply.
+  gps.syncTime();
+  Serial1.feed(rmc(1));manager.loop();now_ms+=1000;
+  Serial1.feed(rmc(2));manager.loop();CHECK(clock.writes==0);
+  node.applyGpsPrefs();now_ms+=1000;
+  Serial1.feed(rmc(3));manager.loop();CHECK(clock.writes==1);
+  // After OFF/ON, a previously cached fix is not current receiver data.
+  node._prefs.enabled=false;node.applyGpsPrefs();manager.loop();
+  node._prefs.enabled=true;node.applyGpsPrefs();manager.loop();
+  CHECK(!gps.isValid() && std::fabs(manager.node_lat-55.25)<0.00001);
+  fix(1000,"5530.000");CHECK(std::fabs(manager.node_lat-55.50)<0.00001);
+#if !SMARTUI_OPTIONAL_UART_GPS
+  node._prefs.period=30;node.applyGpsPrefs();CHECK(gps.getGpsPeriod()==30);
+#endif
+  node._prefs.enabled=false;node.applyGpsPrefs();
+  manager.loop();CHECK(!gps.isActive() && !manager.awake());
+}
+
 static void testScheduler() {
   now_ms=100;
   Serial1.input.clear();TestClock clock;
@@ -283,6 +365,8 @@ static void testScheduler() {
   CHECK(clock.writes==1 && !manager.awake() && gps.isGpsOn());
   CHECK(std::fabs(manager.node_lat-55.75)<0.00001 && std::fabs(manager.node_altitude-123.0)<0.001);
   CHECK(!gps.isActive()); // Last fix copied before early sleep clears provider.
+  Companion node(manager);node.applyGpsPrefs();
+  CHECK(!gps.isActive() && !manager.awake() && gps.isGpsOn());
   now_ms+=2999;manager.loop();CHECK(!manager.awake());
   now_ms+=1;manager.loop();CHECK(manager.awake());
   now_ms+=2000;manager.loop();CHECK(!manager.awake()); // No fix: bounded wake window.
@@ -304,7 +388,7 @@ static void testScheduler() {
   manager.loop();CHECK(manager.begin());manager.loop();CHECK(!manager.setSettingValue("gps","1"));
 }
 int main() {
-  testFreshnessAndRtc();testDatesAndQualification();testBudgetLifecycleWrap();testScheduler();
+  testFreshnessAndRtc();testDatesAndQualification();testBudgetLifecycleWrap();testScheduler();testCompanionInterval();
   printf("PASS: %u onboard GPS/GPSv2 checks (real providers + MicroNMEA + manager, optional=%d)\n",checks,SMARTUI_OPTIONAL_UART_GPS);
 }
 '''
@@ -319,14 +403,19 @@ def host_path(path: Path) -> str:
 def main() -> None:
     if not (LIB / "MicroNMEA.cpp").exists():
         raise SystemExit("Install pinned ProMicro PlatformIO dependencies first.")
+    mesh = (ROOT / "examples/companion_radio/MyMesh.h").read_text(encoding="utf-8")
+    start = mesh.index("  void applyGpsPrefs() {")
+    hook = mesh[start:mesh.index("\n  }", start) + 4]
+    code = SOURCE.replace("  /* APPLY_GPS_PREFS */", hook)
     with tempfile.TemporaryDirectory(prefix="smartui-onboard-gps-") as raw:
         folder = Path(raw)
         for name, content in (("Arduino.h", ARDUINO), ("Mesh.h", MESH), ("RTClib.h", RTC),
-                              ("Wire.h", WIRE), ("CayenneLPP.h", CAYENNE), ("test.cpp", SOURCE)):
+                              ("Wire.h", WIRE), ("CayenneLPP.h", CAYENNE), ("test.cpp", code)):
             (folder / name).write_text(content, encoding="utf-8")
         include = [arg for path in (folder, ROOT / "src", LIB) for arg in ("-I", host_path(path))]
         sources = [folder / "test.cpp", LIB / "MicroNMEA.cpp",
-                   ROOT / "src/helpers/sensors/EnvironmentSensorManager.cpp"]
+                   ROOT / "src/helpers/sensors/EnvironmentSensorManager.cpp",
+                   ROOT / "src/helpers/CommonGpsPrefs.cpp"]
         for optional in (0, 1):
             binary = folder / f"gps-{optional}"
             args = ["-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-O2",

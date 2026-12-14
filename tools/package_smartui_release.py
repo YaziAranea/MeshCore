@@ -10,7 +10,9 @@ Application-only update images contain no filesystem bytes and preserve state.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
+import os
 import json
 from pathlib import Path
 import re
@@ -29,10 +31,10 @@ from smartui_source_guard import build_override_reason, checkout_root
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.24"
-TAG = "smartui-0.24"
-NOTES_NAME = "RELEASE_NOTES_SmartUI_0.24_RU.md"
-ARCHIVE_NAME = "SmartUI_0.24_all-boards.zip"
+VERSION = "0.25"
+TAG = "smartui-0.25"
+NOTES_NAME = "RELEASE_NOTES_SmartUI_0.25_RU.md"
+ARCHIVE_NAME = "SmartUI_0.25_all-boards.zip"
 MANIFEST_NAME = "RELEASE-MANIFEST.json"
 ASSET_COUNT = 20
 DISTRIBUTION = "public"
@@ -212,7 +214,51 @@ def validate_stage(stage: Path, *, mkspiffs: Path | None = None,
     v3.validate_v3_pair(stage, mkspiffs=mkspiffs, sdkconfig=sdkconfig)
 
 
-def validate_source_identity(path: Path, commit: str) -> None:
+def publication_for(channel: str) -> dict:
+    require(channel in ("stable", "prerelease"), "expected stable or prerelease")
+    return {**PUBLICATION, "prerelease": channel == "prerelease",
+            "make_latest": channel == "stable"}
+
+
+def source_epoch(commit: str) -> int:
+    require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "invalid source commit")
+    raw = subprocess.check_output(["git", "show", "-s", "--format=%ct", commit],
+                                  cwd=ROOT, text=True).strip()
+    require(raw.isdecimal() and int(raw) > 0, "invalid source date")
+    return int(raw)
+
+
+def build_evidence(commit: str, epoch: int, environ: dict) -> dict:
+    # Only checks completed here are reported. The separate publication gate
+    # inspects the final outcome of the run, never a claim made by this job.
+    result = {
+        "origin": "local", "source_commit": commit, "source_date_epoch": epoch,
+        "validation": {"uf2": 4, "esp32_pairs": 4, "prepared_spiffs": 4,
+                       "source_and_build_clock": 12, "hardware_tested": False},
+    }
+    if environ.get("GITHUB_ACTIONS") == "true":
+        repo = environ.get("GITHUB_REPOSITORY", "")
+        run = environ.get("GITHUB_RUN_ID", "")
+        attempt = environ.get("GITHUB_RUN_ATTEMPT", "")
+        require(environ.get("GITHUB_SHA") == commit and
+                re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) is not None and
+                re.fullmatch(r"[1-9][0-9]*", run) is not None and
+                re.fullmatch(r"[1-9][0-9]*", attempt) is not None,
+                "invalid GitHub Actions build context")
+        result.update(origin="github-actions", repository=repo, run_id=int(run), attempt=int(attempt),
+                      run_url=f"https://github.com/{repo}/actions/runs/{run}/attempts/{attempt}")
+    return result
+
+
+def build_clock(epoch: int) -> bytes:
+    # Match GCC's locale-independent __DATE__/__TIME__, including the leading
+    # space for single-digit days. This string survives linking in all profiles.
+    dt = datetime.fromtimestamp(epoch, tz=timezone.utc)
+    month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[dt.month - 1]
+    return f'"{month} {dt.day:2} {dt.year:04}" "{dt:%H:%M:%S}"'.encode("ascii")
+
+
+def validate_source_identity(path: Path, commit: str, *, epoch: int | None = None) -> None:
     raw = path.read_bytes()
     if path.suffix == ".uf2":
         # Structure and contiguous ordering were checked by validate_stage.
@@ -222,6 +268,10 @@ def validate_source_identity(path: Path, commit: str) -> None:
     markers = re.findall(rb"SmartUI-source:[^\x00]{1,64}\x00", raw)
     require(markers and set(markers) == {expected},
             f"embedded build identity is stale, dirty or missing: {path.name}")
+    if epoch is not None:
+        clocks = re.findall(rb'RadioLib Info\nVersion:  "[^"\r\n]+"\r\n'
+                            rb'Platform: "[^"\r\n]+"\r\n([^\0]+)\0', raw)
+        require(clocks == [build_clock(epoch)], f"missing or stale RadioLib build date: {path.name}")
 
 
 def verify_archive(archive: Path, paths: list[Path]) -> None:
@@ -238,7 +288,11 @@ def verify_archive(archive: Path, paths: list[Path]) -> None:
 
 
 def package_release(output: Path, files: list[tuple[Path, str]], notes: Path, commit: str,
-                    *, mkspiffs: Path | None = None, sdkconfig: Path | None = None) -> dict:
+                    *, mkspiffs: Path | None = None, sdkconfig: Path | None = None,
+                    channel: str = "stable") -> dict:
+    policy = publication_for(channel)
+    epoch = source_epoch(commit)
+    evidence = build_evidence(commit, epoch, os.environ)
     output = output.resolve()
     require(not output.exists(), f"refusing to overwrite existing release directory: {output}")
     require(re.fullmatch(r"[0-9a-f]{40}", commit) is not None, "source commit must be a full lowercase SHA")
@@ -254,7 +308,7 @@ def package_release(output: Path, files: list[tuple[Path, str]], notes: Path, co
             shutil.copy2(source, stage / name)
         validate_stage(stage, mkspiffs=mkspiffs, sdkconfig=sdkconfig)
         for name in FIRMWARE_NAMES:
-            validate_source_identity(stage / name, commit)
+            validate_source_identity(stage / name, commit, epoch=epoch)
         shutil.copy2(notes, stage / NOTES_NAME)
         usb_helper.package(stage)
         require(developer_kit.VERSION == VERSION, "developer kit version differs from firmware")
@@ -270,9 +324,11 @@ def package_release(output: Path, files: list[tuple[Path, str]], notes: Path, co
             "meshcore_core_commit": "a2921870ce519bc05db29e1a8aa6d717ba19624c",
             "powersaving_upstream_commit": "a27e78e4da1389055b6dd16ce473112d25c8a5cd",
             "embedded_source_identity_verified": True,
-            "experimental": False, "board_count": 7, "profile_count": 8, "firmware_count": 12,
+            "experimental": policy["prerelease"], "board_count": 7, "profile_count": 8, "firmware_count": 12,
             "asset_count": ASSET_COUNT,
-            "publication": dict(PUBLICATION),
+            "channel": channel, "publication": policy, "build": evidence,
+            "usb_helper": record(stage / usb_helper.HTML_NAME, version=usb_helper.VERSION),
+            "release_notes": record(stage / NOTES_NAME, source_commit=commit),
             "remote_cli": {"transport": "mesh-text", "request_text_type": 3,
                            "response_text_type": 1, "contact_permission_flag": 16,
                            "max_command_bytes": 156, "max_reply_bytes": 156,
@@ -306,6 +362,8 @@ def package_release(output: Path, files: list[tuple[Path, str]], notes: Path, co
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new release directory (must not exist)")
+    parser.add_argument("--channel", choices=("stable", "prerelease"), default="stable",
+                        help="intended publication; neither option publishes anything")
     parser.add_argument("--build-dir", type=Path, default=ROOT / ".pio/build")
     parser.add_argument("--firmware-dir", type=Path, help="CI directory with exactly twelve release-named images")
     parser.add_argument("--commit", help="must equal the clean checkout's full HEAD SHA")
@@ -316,7 +374,7 @@ def main() -> None:
         commit = resolve_commit(args.commit)
         files = input_files(args.build_dir, args.firmware_dir)
         result = package_release(args.output, files, ROOT / NOTES_NAME, commit,
-                                 mkspiffs=args.mkspiffs, sdkconfig=args.sdkconfig)
+                                 mkspiffs=args.mkspiffs, sdkconfig=args.sdkconfig, channel=args.channel)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"[FAIL] {error}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))

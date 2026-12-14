@@ -10,6 +10,7 @@
 
 #include "helpers/ArduinoSerialInterface.h"
 #include "helpers/MultiSerialInterface.h"
+#include "helpers/OfflineQueueSync.h"
 #include "helpers/wifi/SerialWifiInterface.h"
 
 std::unordered_map<int, std::weak_ptr<MockWiFiClientState>>
@@ -251,6 +252,64 @@ void testUsbHardDisconnectAndParserTimeout() {
   assert(usb.checkRecvFrame(out) == 2);  // stale partial discarded first
 }
 
+// Exercise the actual dequeue boundary through the same selected interface
+// used by CMD_SYNC_NEXT_MESSAGE, not just the transport's return value.
+struct TestInbox {
+  int remaining = 1;
+  unsigned notifications = 0;
+
+  mesh::companion::OfflineSyncOutcome sync(MultiSerialInterface& serial) {
+    uint8_t frame[MAX_FRAME_SIZE] = {};
+    return mesh::companion::syncNextOfflineFrame(
+        frame, 10,
+        [this](uint8_t* out, uint32_t& generation, uint8_t& flags) {
+          out[0] = 7;
+          out[1] = 42;
+          generation = 30;
+          flags = 1;
+          return remaining ? 2 : 0;
+        },
+        [&serial](const uint8_t* data, size_t len) {
+          return serial.writeFrame(data, len);
+        },
+        [this]() { --remaining; },
+        [this](uint32_t generation, uint8_t flags) {
+          assert(generation == 30 && flags == 1);
+          ++notifications;
+        });
+  }
+};
+
+void testUsbDropDuringWrite() {
+  using mesh::companion::OfflineSyncOutcome;
+  FakeStream stream;
+  ArduinoSerialInterface usb;
+  MultiSerialInterface manager;
+  // Two successful link checks admit the frame, then pumpTx sees DTR drop.
+  int remaining_probes = 100;
+  usb.begin(stream, [](void* context) {
+    return --*static_cast<int*>(context) >= 0;
+  }, &remaining_probes);
+  assert(manager.addInterface(InterfaceType::USB, &usb));
+  manager.enable();
+  uint8_t frame[MAX_FRAME_SIZE] = {};
+  stream.append(framed({22, 1}));
+  assert(manager.checkRecvFrame(frame) == 2);
+  const uint32_t before = manager.sessionGeneration();
+  TestInbox inbox;
+  remaining_probes = 2;
+  assert(inbox.sync(manager) == OfflineSyncOutcome::backpressured);
+  assert(inbox.remaining == 1 && inbox.notifications == 0);
+  assert(stream.output.empty() && !manager.hasPendingTx());
+  assert(manager.sessionGeneration() != before);
+  remaining_probes = 100;
+  stream.append(framed({22, 1}));
+  assert(manager.checkRecvFrame(frame) == 2);
+  assert(inbox.sync(manager) == OfflineSyncOutcome::committed);
+  assert(inbox.remaining == 0 && inbox.notifications == 1);
+  assert(stream.output == std::vector<uint8_t>({'>', 2, 0, 7, 42}));
+}
+
 void testWifiListenerWaitsForNetstackAndAssociation() {
   g_mock_millis = 0;
   g_mock_wifi_initialized = false;
@@ -434,6 +493,47 @@ void testWifiApprovalIsolationAndNonblockingTx() {
   wifi.disable();
 }
 
+void testWifiDropDuringWrite() {
+  using mesh::companion::OfflineSyncOutcome;
+  g_mock_wifi_initialized = true;
+  g_mock_wifi_mode = WIFI_MODE_STA;
+  g_mock_wifi_status = WL_CONNECTED;
+  g_mock_wifi_server_begin_succeeds = true;
+  SerialWifiInterface wifi;
+  wifi.begin(5000);
+  MultiSerialInterface manager;
+  assert(manager.addInterface(InterfaceType::WiFi, &wifi));
+  manager.enable();
+  auto approve = [&](int fd) {
+    auto peer = wifiPeer(fd, IPAddress(10, 0, 0, 1));
+    g_mock_wifi_accept_queue.emplace_back(peer);
+    manager.loop();
+    assert(wifi.resolvePendingClient(wifi.getPendingClientRequestId(), true));
+    return peer;
+  };
+
+  const auto first = approve(21);
+  const uint32_t before = manager.sessionGeneration();
+  TestInbox inbox;
+  // Connection state has not yet caught up with a descriptor failure.
+  g_mock_wifi_clients.erase(first->fd);
+  assert(inbox.sync(manager) == OfflineSyncOutcome::backpressured);
+  assert(inbox.remaining == 1 && inbox.notifications == 0);
+  assert(first->tx.empty() && !manager.hasPendingTx());
+  assert(manager.sessionGeneration() != before);
+
+  const auto second = approve(22);
+  g_mock_send_would_block = true;
+  assert(inbox.sync(manager) == OfflineSyncOutcome::committed);
+  assert(inbox.remaining == 0 && inbox.notifications == 1);
+  assert(second->tx.empty() && manager.hasPendingTx());
+  g_mock_send_would_block = false;
+  for (int i = 0; i < 5; ++i) manager.loop();
+  assert(second->tx == std::vector<uint8_t>({'>', 2, 0, 7, 42}));
+  assert(!manager.hasPendingTx());
+  manager.disable();
+}
+
 }  // namespace
 
 int main() {
@@ -442,6 +542,8 @@ int main() {
   testUsbHardDisconnectAndParserTimeout();
   testWifiListenerWaitsForNetstackAndAssociation();
   testWifiApprovalIsolationAndNonblockingTx();
-  std::cout << "PASS transport selector: exclusive routing, USB epochs/lease/backpressure, WiFi startup readiness/retry/approval/timeout/nonblocking TX\n";
+  testUsbDropDuringWrite();
+  testWifiDropDuringWrite();
+  std::cout << "PASS transport selector: exclusive routing, USB epochs/lease/backpressure, WiFi startup readiness/retry/approval/timeout/nonblocking TX and offline sync retry\n";
   return 0;
 }

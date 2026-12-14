@@ -10,17 +10,17 @@
 
 Репозиторий фиксирует `nordicnrf52@10.11.0`, nRF52 framework fork и ключевые Git-ссылки через `platformio.ini`. Часть библиотек из PlatformIO Registry задана совместимыми диапазонами версий, поэтому побитовое совпадение сборок на разных датах не обещается. Не заменяйте зависимости вручную перед первой успешной сборкой. Для CLI проверенную версию можно установить командой `python -m pip install platformio==6.1.19`.
 
-Официальная база SmartUI 0.23 — MeshCore Companion 1.19.0, commit `a2921870ce519bc05db29e1a8aa6d717ba19624c`. Сохранённые дополнения PowerSaving происходят из `a27e78e4da1389055b6dd16ce473112d25c8a5cd`. В Git сохранено слияние обеих историй. [Решения переноса](MIGRATION_1.19_RU.md). Для воспроизведения используйте commit опубликованного `RELEASE-MANIFEST.json`, а не вершину изменяемой ветки. nRF52 GCC 14.2 закреплён пакетом `1.140201.0`; штатная flash-разметка ExtraFS сохранена.
+Официальная база SmartUI 0.25 — MeshCore Companion 1.19.0, commit `a2921870ce519bc05db29e1a8aa6d717ba19624c`. Сохранённые дополнения PowerSaving происходят из `a27e78e4da1389055b6dd16ce473112d25c8a5cd`. В Git сохранено слияние обеих историй. [Решения переноса](MIGRATION_1.19_RU.md). Для воспроизведения используйте commit опубликованного `RELEASE-MANIFEST.json`, а не вершину изменяемой ветки. nRF52 GCC 14.2 закреплён пакетом `1.140201.0`; штатная flash-разметка ExtraFS сохранена.
 
 ## Получение исходников
 
 ```powershell
 git clone https://github.com/YaziAranea/MeshCore.git
 Set-Location MeshCore
-git switch --detach refs/tags/smartui-0.23
+git switch --detach refs/tags/smartui-0.25
 ```
 
-Исходники опубликованного SmartUI 0.23 для семи плат закреплены тегом `smartui-0.23`; предыдущий выпуск — `smartui-0.22`. Точная ревизия указана в `RELEASE-MANIFEST.json`. Не копируйте поверх клона старую папку `.pio`: PlatformIO пересоздаст её локально.
+Исходники опубликованного SmartUI 0.25 для семи плат закреплены тегом `smartui-0.25`; предыдущий стабильный выпуск — `smartui-0.23`, предрелиз — `smartui-0.24`. Точная ревизия указана в `RELEASE-MANIFEST.json`. Не копируйте поверх клона старую папку `.pio`: PlatformIO пересоздаст её локально.
 
 С 0.23 сборки ESP32 работают и из папки, путь к которой содержит не-ASCII символы (например, кириллицу): скрипт `tools/esp32_relative_map.py` делает путь map-файла линковщика относительным к проекту.
 
@@ -60,6 +60,7 @@ Heltec T1 остаётся нерелизной контрольной плат�
 pio run -e Heltec_t096_companion_radio_ble_femon -t create_uf2
 pio run -e Heltec_t114_companion_radio_ble -t create_uf2
 pio run -e ProMicro_ra62_companion_radio_ble -t create_uf2
+pio run -e SmartUI_ProMicro_headless -t create_uf2
 ```
 
 Не запускайте несколько тяжёлых PlatformIO-сборок одновременно на компьютере с небольшим объёмом RAM. В конце каждой команды должна быть строка `SUCCESS`.
@@ -95,13 +96,13 @@ pio run -e heltec_v4_r8_companion_radio_ble_femon_smartui -t mergebin -j 1
 
 `firmware-merged.bin` — чистая установка/Web Flasher по адресу `0x00000`. `firmware.bin` — update/application по адресу `0x10000`. Это ESP32 BIN, не UF2. После копирования под публичными именами выполняйте `python tools/validate_release_esp32.py firmware` и `python tools/validate_release_fresh_spiffs.py firmware`. Для V3 дополнительно выполняйте `python tools/validate_release_v3.py firmware`.
 
-Публичные stems `SmartUI 0.23`:
+Публичные stems `SmartUI 0.25`:
 
 ```text
-Heltec_V3_UI_0.23
-Heltec_V4.3_UI_0.23
-Paper_UI_0.23
-Heltec_V4_R8_UI_0.23
+Heltec_V3_UI_0.25
+Heltec_V4.3_UI_0.25
+Paper_UI_0.25
+Heltec_V4_R8_UI_0.25
 ```
 
 К каждому stem добавляются `-merged.bin` и `-update.bin`.
@@ -116,16 +117,16 @@ V3 сохраняет штатные GPIO/ADC и не включает GPS/FEM/�
 ```powershell
 New-Item -ItemType Directory -Force firmware | Out-Null
 
-$env:UF2_FILE_PATH = Join-Path $PWD 'firmware/T096_UI_0.23.uf2'
+$env:UF2_FILE_PATH = Join-Path $PWD 'firmware/T096_UI_0.25.uf2'
 pio run -e Heltec_t096_companion_radio_ble_femon -t create_uf2
 
-$env:UF2_FILE_PATH = Join-Path $PWD 'firmware/T114_UI_0.23.uf2'
+$env:UF2_FILE_PATH = Join-Path $PWD 'firmware/T114_UI_0.25.uf2'
 pio run -e Heltec_t114_companion_radio_ble -t create_uf2
 
-$env:UF2_FILE_PATH = Join-Path $PWD 'firmware/ProMicro_RA62_UI_0.23.uf2'
+$env:UF2_FILE_PATH = Join-Path $PWD 'firmware/ProMicro_RA62_UI_0.25.uf2'
 pio run -e ProMicro_ra62_companion_radio_ble -t create_uf2
 
-$env:UF2_FILE_PATH = Join-Path $PWD 'firmware/ProMicro_FakeTec_RA62_Headless_UI_0.23.uf2'
+$env:UF2_FILE_PATH = Join-Path $PWD 'firmware/ProMicro_FakeTec_RA62_Headless_UI_0.25.uf2'
 pio run -e SmartUI_ProMicro_headless -t create_uf2
 
 Remove-Item Env:UF2_FILE_PATH
@@ -135,13 +136,13 @@ Remove-Item Env:UF2_FILE_PATH
 
 ```bash
 mkdir -p firmware
-UF2_FILE_PATH="$PWD/firmware/T096_UI_0.23.uf2" \
+UF2_FILE_PATH="$PWD/firmware/T096_UI_0.25.uf2" \
   pio run -e Heltec_t096_companion_radio_ble_femon -t create_uf2
-UF2_FILE_PATH="$PWD/firmware/T114_UI_0.23.uf2" \
+UF2_FILE_PATH="$PWD/firmware/T114_UI_0.25.uf2" \
   pio run -e Heltec_t114_companion_radio_ble -t create_uf2
-UF2_FILE_PATH="$PWD/firmware/ProMicro_RA62_UI_0.23.uf2" \
+UF2_FILE_PATH="$PWD/firmware/ProMicro_RA62_UI_0.25.uf2" \
   pio run -e ProMicro_ra62_companion_radio_ble -t create_uf2
-UF2_FILE_PATH="$PWD/firmware/ProMicro_FakeTec_RA62_Headless_UI_0.23.uf2" \
+UF2_FILE_PATH="$PWD/firmware/ProMicro_FakeTec_RA62_Headless_UI_0.25.uf2" \
   pio run -e SmartUI_ProMicro_headless -t create_uf2
 ```
 
@@ -151,66 +152,55 @@ UF2_FILE_PATH="$PWD/firmware/ProMicro_FakeTec_RA62_Headless_UI_0.23.uf2" \
 pio run -e Heltec_t096_companion_radio_ble_femon
 pio run -e Heltec_t114_companion_radio_ble
 pio run -e ProMicro_ra62_companion_radio_ble
+pio run -e SmartUI_ProMicro_headless
 ```
 
 Это проверяет компиляцию и линковку, но для GitHub Release всё равно создавайте UF2 через `-t create_uf2`.
 
 ## Генерация checksum-манифестов
 
-Упаковщик SmartUI 0.23 принимает двенадцать прошивок восьми профилей из одного
+Упаковщик SmartUI 0.25 принимает двенадцать прошивок восьми профилей из одного
 чистого commit. Укажите новую, ещё не существующую папку:
 
 ```powershell
-python tools/package_smartui_release.py ../SmartUI_0.23_RELEASE
+python tools/package_smartui_release.py ../SmartUI_0.25_RELEASE
 ```
 
 Скрипт берёт файлы из `.pio/build`, проверяет четыре UF2, четыре пары BIN и подготовленную
 SPIFFS V3, V4.3, V4 R8 и Paper, создаёт два списка SHA-256, общий `RELEASE-MANIFEST.json` и ZIP семи
-плат. Включает HTML/ZIP USB-помощника 2.9 и Developer Kit 0.23; всего 20 assets. Сборка помощника не требует npm или скачивания зависимостей: `python tools/package_usb_helper.py ../USB_Helper`.
+плат. Включает HTML/ZIP USB-помощника 2.10 и Developer Kit 0.25; всего 20 assets. Сборка помощника не требует npm или скачивания зависимостей: `python tools/package_usb_helper.py ../USB_Helper`.
 Проверки помощника: `node tools/usb-helper/test_core.js` и `python tools/test_usb_helper_package.py`. Нужны PlatformIO tool-mkspiffs 2.230.0 и SDK-конфигурация V3. Для CI
 поддерживается `--firmware-dir` с двенадцатью release-named файлами.
 Он не прошивает платы и не публикует ничего на GitHub. Существующую папку
 не перезаписывает. Исторический addon-упаковщик experimental.1 в новом выпуске
 не используется. Упаковщик не меняет прежние релизы и теги.
 
-PowerShell:
+## От проверенной сборки до публикации
 
-```powershell
-$uf2Rows = Get-ChildItem .\firmware\*.uf2 |
-  Sort-Object Name |
-  ForEach-Object {
-    $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  $($_.Name)"
-  }
-[System.IO.File]::WriteAllText(
-  (Join-Path $PWD 'firmware/SHA256SUMS.txt'),
-  ([string]::Join("`n", $uf2Rows) + "`n"),
-  [System.Text.UTF8Encoding]::new($false)
-)
+Оба режима упаковки доступны без прав публикации:
 
-$espRows = Get-ChildItem .\firmware\*.bin |
-  Sort-Object Name |
-  ForEach-Object {
-    $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  $($_.Name)"
-  }
-[System.IO.File]::WriteAllText(
-  (Join-Path $PWD 'firmware/SHA256SUMS-ESP32.txt'),
-  ([string]::Join("`n", $espRows) + "`n"),
-  [System.Text.UTF8Encoding]::new($false)
-)
-```
+- `--channel stable` (по умолчанию) готовит стабильный комплект с целевым `make_latest=true`.
+- `--channel prerelease` создаёт отдельный предварительный комплект с `prerelease=true` и `make_latest=false`. Эта команда не публикует даже предрелиз. Публичный workflow 0.25 принимает только стабильный комплект.
 
-Linux/macOS:
+Файл примечаний копируется из того же коммита без последующего редактирования. Локальная упаковка записывает в `build.validation` встроенный отчёт валидаторов и `origin=local`, но не выдаёт его за CI. В Actions сохраняются точные `run_id`, `attempt` и ссылка на породивший файлы запуск. Наличие манифеста не заменяет отдельную проверку завершения CI. Прошивки несут короткую метку SHA и дату RadioLib. В чистом Git-клоне время для GCC фиксируется через `SOURCE_DATE_EPOCH` по `git show -s --format=%ct HEAD`, а не по часам машины. Перед повторной сборкой используйте `pio run -e ИМЯ_ЦЕЛИ -t clean`. При смене toolchain или зависимостей побитовое совпадение не гарантируется.
+
+1. При push в ветку `smartui-0.25` или ручном вызове с выключенной проверкой черновика CI дважды собирает каждый профиль в том же окружении, сравнивает образы, проверяет прошивки, тесты и симуляторы. Для допуска нужны успешный `Required public release gate` и `smartui-public-release` именно этого запуска. Сверьте SHA, run ID и номер попытки:
 
 ```bash
-cd firmware
-sha256sum *.uf2 > SHA256SUMS.txt
-sha256sum *.bin > SHA256SUMS-ESP32.txt
-cd ..
+python tools/verify_smartui_release.py ../SmartUI_0.25_RELEASE --require-archive --commit FULL_SHA --run-id RUN_ID --attempt ATTEMPT
 ```
 
-После генерации обязательно выполните обратную проверку по [VERIFY_RU.md](VERIFY_RU.md).
+2. Ветка и SHA должны совпадать с принятыми исходниками и манифестом. Проверьте отсутствие тега, страницы и черновика `smartui-0.25` с учётной записью, которой видны черновики. Если имя занято, остановитесь. Уполномоченный сопровождающий создаёт **один новый черновик** в GitHub Releases, выбирает новый тег `smartui-0.25` и проверенную цель, заголовок `Smart UI 0.25`, точный текст `RELEASE_NOTES_SmartUI_0.25_RU.md` и 20 файлов комплекта. Оставьте предварительный выпуск выключенным. Сохраните черновик без публикации. Не добавляйте к нему автоматически сгенерированные заметки.
+3. В `smartui-ci.yml` на **ветке smartui-0.25** прежнее имя входа `publish_experimental=true` сохранено для совместимости с формой GitHub. Теперь это только чтение существующего черновика, **не публикация**. В `expected_release_commit` укажите `ПОЛНЫЙ_SHA:RUN_ID:НОМЕР_ПОПЫТКИ` без пробелов. Это другой запуск, он использует принятый комплект без пересборки и ничего не записывает в репозиторий. На старых ветках смысл входов другой: не запускайте их для 0.25.
+4. Если встроенному токену не виден черновик, автоматическая проверка останавливается. Это не доказывает отсутствие черновика. Не меняйте разрешения и не создавайте второй черновик. Сопровождающий с уже имеющимся доступом может проверить снимки GitHub API: `GET /repos/YaziAranea/MeshCore/releases/ID` и `GET /repos/YaziAranea/MeshCore/git/ref/heads/smartui-0.25`. Сохраните только JSON этих двух ответов вне дерева исходников. Проверьте, что это единственный черновик с таким именем, тег всё ещё свободен, а run/attempt завершился успешно в этом репозитории на этой ветке.
+
+```bash
+python tools/verify_smartui_release.py ../SmartUI_0.25_RELEASE --require-archive --commit FULL_SHA --run-id RUN_ID --attempt ATTEMPT --remote ../draft.json --target-ref ../branch.json
+```
+
+5. Перед первой публикацией проверьте, что цель не сдвинулась и все 20 файлов совпали по именам, размерам и SHA-256 с проверенным комплектом. При расхождении остановитесь. Только после приёмки выберите стабильный Latest и опубликуйте **тот же черновик** через GitHub. Повторите сверку с `--published`, свежим снимком страницы и `--target-ref` для `git/ref/tags/smartui-0.25`. Отдельно убедитесь, что `releases/latest` указывает на этот тег. Не перемещайте тег и не перезаписывайте существующие выпуски.
+
+Причина разделения: [ограничения встроенного токена при изменении workflow](https://docs.github.com/en/rest/releases/releases#create-a-release) и [видимость черновиков](https://docs.github.com/en/rest/releases/releases#list-releases). CI не создаёт тегов, страниц и черновиков.
 
 ## UI QA
 
@@ -275,14 +265,8 @@ CI проверяет настоящий `flash_cache.c` вместе с обр�
 разбирает ARM ELF, доказывая вызов `__wrap_ledOn` из `flash_cache_flush`.
 Пакеты framework не редактируются, операции erase/program не заменяются.
 
-SmartUI 0.23 публикуется отдельным тегом и Release; выпуски 0.20–0.22 сохраняются.
-Обычно релизный тег неизменяем. Для явно запрошенного исправления на той же
-странице workflow принимает `expected_release_commit`: точный текущий commit
-тега. После всех проверок разрешён только переход к его потомку, без force.
-Без этого параметра перенос существующего тега запрещён. Перед таким обновлением
-сохраните прежний комплект и манифест.
-
-Размеры файлов SmartUI 0.23 берите из `RELEASE-MANIFEST.json` того же выпуска, расход RAM/flash — из финального отчёта линковщика соответствующего CI-run. Исторические размеры beta.2 сохранены в [её примечаниях](../RELEASE_NOTES_v2.1.0-beta.2_RU.md) и не являются измерением 0.23. Число изменённых байт исходников не равно изменению бинарника: код и выравнивание тоже меняются.
+SmartUI 0.25 публикуется отдельным тегом и Release; выпуски 0.20–0.24 сохраняются.
+Размеры файлов SmartUI 0.25 берите из `RELEASE-MANIFEST.json` того же выпуска, расход RAM/flash — из финального отчёта линковщика соответствующего CI-run. Исторические размеры beta.2 сохранены в [её примечаниях](../RELEASE_NOTES_v2.1.0-beta.2_RU.md) и не являются измерением 0.25. Число изменённых байт исходников не равно изменению бинарника: код и выравнивание тоже меняются.
 
 ## Стабильный baseline: размеры v2.0.0-rc1
 

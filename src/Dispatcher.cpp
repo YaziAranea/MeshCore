@@ -319,6 +319,7 @@ void Dispatcher::checkSend() {
 
     if (len + outbound->payload_len > MAX_TRANS_UNIT) {
       MESH_DEBUG_PRINTLN("%s Dispatcher::checkSend(): FATAL: Invalid packet queued... too long, len=%d", getLogDateTime(), len + outbound->payload_len);
+      logTxFail(outbound, len + outbound->payload_len);
       _mgr->free(outbound);
       outbound = NULL;
     } else {

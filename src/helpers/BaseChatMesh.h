@@ -31,6 +31,8 @@ class ContactsIterator {
   int next_idx;
 public:
   ContactsIterator(int start) { next_idx = start; }
+  // A packed slot already passed by this cursor was removed.
+  void onRemoved(int idx) { if (idx < next_idx) --next_idx; }
   bool hasNext(const BaseChatMesh* mesh, ContactInfo& dest);
 };
 
@@ -98,8 +100,10 @@ protected:
     memset(contacts, 0, sizeof(contacts[0])*MAX_ANON_CONTACTS);   // set all to have type = ADV_TYPE_NONE(0)
     num_contacts = MAX_ANON_CONTACTS;  // seed the first contacts for anon requests
   }
+  void resetContactIdentityState();
   void populateContactFromAdvert(ContactInfo& ci, const mesh::Identity& id, const AdvertDataParser& parser, uint32_t timestamp);
   ContactInfo* allocateContactSlot(bool transient_only=false); // helper to find slot for new contact
+  ContactInfo* oldestReplaceableContact();  // select only; caller commits any eviction
 
   // 'UI' concepts, for sub-classes to implement
   virtual bool isAutoAddEnabled() const { return true; }
@@ -108,11 +112,15 @@ protected:
   virtual bool shouldOverwriteWhenFull() const { return false; }
   virtual uint8_t getAutoAddMaxHops() const { return 0; }  // 0 = no limit, 1 = direct (0 hops), N = up to N-1 hops
   virtual void onContactOverwrite(const uint8_t* pub_key) {};
+  virtual void onContactRemoved(int) {}
   virtual void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t path_len, const uint8_t* path) = 0;
   virtual ContactInfo* processAck(const uint8_t *data) = 0;
   virtual void onContactPathUpdated(const ContactInfo& contact) = 0;
   virtual bool onContactPathRecv(ContactInfo& from, uint8_t* in_path, uint8_t in_path_len, uint8_t* out_path, uint8_t out_path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len);
   virtual void onMessageRecv(const ContactInfo& contact, mesh::Packet* pkt, uint32_t sender_timestamp, const char *text) = 0;
+  // Synchronous callback result. Roles without an app inbox retain their
+  // original node-level acknowledgment behaviour.
+  virtual bool acceptedIncomingText() const { return true; }
   virtual void onCommandDataRecv(const ContactInfo& contact, mesh::Packet* pkt, uint32_t sender_timestamp, const char *text) = 0;
   // Protocol v14 command notification retained for existing non-executing roles.
   virtual void onCliCommandMessage(const ContactInfo& contact, mesh::Packet* pkt, uint32_t sender_timestamp, const char *text) { }

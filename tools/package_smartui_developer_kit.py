@@ -8,7 +8,7 @@ import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.24"
+VERSION = "0.25"
 ZIP_NAME = f"SmartUI_Developer_Kit_{VERSION}.zip"
 DEVELOPMENT_ZIP_NAME = f"SmartUI_Developer_Kit_{VERSION}-development.zip"
 SOURCES = (
@@ -38,6 +38,7 @@ SOURCES = (
     "docs/assets/ui/ui-overview-three-boards.png",
     "docs/assets/ui/v4-3-oled-clock.png",
     "docs/assets/ui/wireless-paper-wood-clock.png",
+    "RELEASE_NOTES_SmartUI_0.25_RU.md",
     "RELEASE_NOTES_SmartUI_0.24_RU.md",
     "RELEASE_NOTES_SmartUI_0.23_RU.md",
     "RELEASE_NOTES_SmartUI_0.22_RU.md",
@@ -103,12 +104,12 @@ def package(output, commit, *, root=ROOT, development=False, firmware_commit=Non
             raise ValueError(f"Developer kit source must be a regular nonempty file: {name}")
         payloads[name] = source.read_bytes()
     payloads["tools/usb-helper/README_RU.md"] = (
-        "# USB Helper 2.9\n\n"
+        "# USB Helper 2.10\n\n"
         "[Локальные команды и подключение](../../docs/SMARTUI_CLI_RU.md).\n\n"
         "[Простое управление](../../docs/HELPER_SIMPLE_RU.md).\n\n"
         "[Дерево команд и макросы](../../docs/HELPER_CONSOLE_RU.md).\n\n"
         "Отдельный offline HTML и полная инструкция находятся в "
-        "[USB Helper из выпуска SmartUI 0.24](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.24).\n"
+        "[USB Helper из выпуска SmartUI 0.25](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.25).\n"
     ).encode("utf-8")
     title = (f"# SmartUI Developer Kit — LOCAL DEVELOPMENT (base {VERSION})\n\n"
              if development else f"# SmartUI {VERSION} — Developer Kit\n\n")
@@ -122,7 +123,7 @@ def package(output, commit, *, root=ROOT, development=False, firmware_commit=Non
         "Packaging does not change the firmware version. No hardware verification is claimed.\n\n"
         if development else ""
     )
-    helper = "USB Helper 2.9"
+    helper = "USB Helper 2.10"
     payloads["README.md"] = (
         title + notice +
         "[Локальный CLI: инструкция](docs/SMARTUI_CLI_RU.md) · "
@@ -154,7 +155,8 @@ def package(output, commit, *, root=ROOT, development=False, firmware_commit=Non
         }
     if firmware_commit is not None:
         manifest.update(firmware_source_commit=firmware_commit, helper_source_commit=commit,
-                        documentation_source_commit=commit, helper_version="2.9")
+                        documentation_source_commit=commit)
+    manifest["helper_version"] = "2.10"
     manifest.update(transport="companion-cli", command=66, response=29,
                     companion_protocol_version=14, local_only=True, sync=False, events=False)
     manifest["files"] = [{"name": name, "bytes": len(raw), "sha256": digest(raw)}

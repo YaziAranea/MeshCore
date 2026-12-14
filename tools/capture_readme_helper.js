@@ -15,7 +15,7 @@ const root = path.resolve(__dirname, '..');
 const output = path.resolve(process.argv[2] || path.join(root, 'docs/assets/showcase/readme-helper.png'));
 const mobileOutput = path.join(path.dirname(output), path.basename(output, '.png') + '-mobile.png');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'smartui-readme-helper-'));
-const html = path.join(temporary, 'SmartUI_USB_Helper_2.9.html');
+const html = path.join(temporary, 'SmartUI_USB_Helper_2.10.html');
 const rendered = spawnSync(process.env.PYTHON || 'python', ['-B', '-c',
   'from pathlib import Path; from tools.package_usb_helper import render; import sys; Path(sys.argv[1]).write_bytes(render())', html],
   {cwd: root, encoding: 'utf8', windowsHide: true});
@@ -74,7 +74,7 @@ async function capture() {
       const caption = document.createElement('p');
       caption.id = 'readme-simulation-caption';
       caption.className = 'hint';
-      caption.textContent = 'USB Helper 2.9 · Симуляция USB-ноды · Не физическая плата';
+      caption.textContent = 'USB Helper 2.10 · Симуляция USB-ноды · Не физическая плата';
       intro.before(caption);
     });
     await page.evaluate(() => document.fonts.ready);
@@ -106,7 +106,7 @@ async function capture() {
     assert.deepEqual(await page.evaluate(() => [...__apiMock.commands]), commands, 'Viewport changes only render existing state');
     assert.deepEqual(errors, [], 'Browser runtime errors after mobile capture');
     assert.deepEqual(network, [], 'No external network requests after mobile capture');
-    console.log(JSON.stringify({output, width: clip.width, height: clip.height, helper: '2.9',
+    console.log(JSON.stringify({output, width: clip.width, height: clip.height, helper: '2.10',
       simulatedFirmware: '0.23', physicalDevice: false, externalRequests: network.length,
       mutationCommands: 0, browserErrors: errors.length, mobileOverflow: false,
       mobileOutput, mobileWidth: mobileClip.width, mobileHeight: mobileClip.height,

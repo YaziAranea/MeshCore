@@ -58,6 +58,7 @@ struct MyMesh {
   Radio* _radio=&radio_driver;
   bool storage_recovery_required=false, _cli_rescue=false;
   bool supportsPeriodicAgcReset() const;
+  void finishOutbound(mesh::Packet*, bool) {}
   void logTx(mesh::Packet*,int);
   void servicePeriodicAgcReset(bool);
   uint32_t calcFloodTimeoutMillisFor(uint32_t t) const { return 500+16*t; }

@@ -15,7 +15,9 @@
 | Smart UI 0.07 | 0.07 | [smartui-0.07](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.07) |
 | Smart UI 0.08 | 0.08 | [smartui-0.08](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.08) |
 
-Текущий публичный выпуск — [Smart UI 0.23](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.23). Его встроенная версия — **0.23** (`ver`: `SmartUI 0.23; firmware=v1.19.0`), версия USB-помощника — **2.9**. Описанное ниже переименование без пересборки относится только к прежним выпускам 0.01–0.06.
+Текущий публичный выпуск — [Smart UI 0.25](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.25). Его встроенная версия — **0.25** (`ver`: `SmartUI 0.25; firmware=v1.19.0`), версия USB-помощника — **2.10**. Описанное ниже переименование без пересборки относится только к прежним выпускам 0.01–0.06.
+
+С 0.25 новый выпуск получает новый тег и комплект из отдельной проверенной сборки. При изменении совместимости USB Helper меняется и версия скачиваемого HTML. Сведения ниже относятся к исторической нумерации.
 
 ## Что изменилось
 

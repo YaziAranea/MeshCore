@@ -17,6 +17,7 @@ def integration():
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <initializer_list>
 #include "BatteryShutdownPolicy.h"
 #include "UiTiming.h"
@@ -69,6 +70,8 @@ struct Mesh {
   int rescues=0;
   int saves=0;
   bool save_ok=true;
+  bool inbox_overflow=false;
+  bool takeInboxOverflow();
   Prefs* prefs=nullptr;
   void enterCLIRescue() { ++rescues; }
   bool isCLIRescue() const { return false; }
@@ -100,7 +103,8 @@ struct DisplayDriver {
 int DisplayDriver::calls = 0;
 void drawRichTextCenteredEllipsized(DisplayDriver&,int,int,int,const char*) {}
 struct Screen {
-  int polls = 0, renders = 0;
+  int polls = 0, renders = 0, reply_polls = 0;
+  void serviceQuickReply() { ++reply_polls; }
   void handleInput(char) {}
   void poll() { ++polls; }
   int render(DisplayDriver&) { ++renders; return 100; }
@@ -158,7 +162,7 @@ public:
   uint32_t _ble_reenable_at=0, _next_refresh=0, _last_activity_ms=0;
   uint32_t _night_prompt_expires=0, _alert_expiry=0, next_batt_chck=0;
   uint32_t _night_save_retry_at=0;
-  const char* _alert="";
+  char _alert[80]={};
   uint16_t _low_batt_threshold=0, threshold=3200, mv=4000;
   uint8_t _low_batt_strikes=0, mode=7, important_mode=7;
   bool unread=true;
@@ -182,7 +186,7 @@ public:
   void handleButtonWakeLatch() {}
   bool handleRawButtonWakeWhenDark() { return false; }
   void enableBluetooth() {}
-  void showAlert(const char*,int) {}
+  void showAlert(const char*,int);
   void handleNightPromptInput(char) {}
   char checkDisplayOn(char c) { return c; }
   char handleLongPress(char c);
@@ -231,7 +235,9 @@ public:
                  "UI_NIGHT_MODE_PROMPT_MINUTE", "UI_NIGHT_MODE_PROMPT_TIMEOUT_MS"):
         value = re.search(r"#define\s+" + name + r"\s+([^\r\n]+)", source).group(1)
         code = re.sub(r"(?m)^#define " + name + r" .+$", "#define " + name + " " + value, code)
-    for signature in ("void UITask::loop()", "void UITask::applyDeviceSettingsRuntime(",
+    mesh = (ROOT / "examples/companion_radio/MyMesh.h").read_text(encoding="utf-8")
+    code += function(mesh, "bool takeInboxOverflow()").replace("bool takeInboxOverflow()", "bool Mesh::takeInboxOverflow()") + "\n"
+    for signature in ("void UITask::loop()", "void UITask::showAlert(", "void UITask::applyDeviceSettingsRuntime(",
                       "bool UITask::shouldDeferPaperDisplay() const",
                       "void UITask::setAdcCalibrationServiceActive(",
                       "void UITask::previewNotifyMode()", "void UITask::notify(UIEventType",
@@ -243,6 +249,20 @@ public:
 static int checks=0;
 #define CHECK(x) do { ++checks; assert(x); } while(0)
 int main() {
+  // The loop runs before a display is attached too. Recovery must not consume
+  // a pending overflow or poll Home; once resumed, alert exactly once.
+  UITask events; now=100; events.home=&events.screen;
+  events._storage_recovery_active=true; the_mesh.inbox_overflow=true;
+  events.loop();
+  CHECK(the_mesh.inbox_overflow && events.screen.reply_polls==0 && events._alert_expiry==0);
+  events._storage_recovery_active=false; events.home=nullptr; now+=10; events.loop();
+  CHECK(!the_mesh.inbox_overflow && events.screen.reply_polls==0);
+  CHECK(std::strcmp(events._alert,"Очередь полна")==0 && events._alert_expiry==now+1800);
+  const auto expires=events._alert_expiry;
+  events.home=&events.screen; now+=10; events.loop();
+  CHECK(events.screen.reply_polls==1 && events._alert_expiry==expires);
+  CHECK(events.screen.polls==0 && events.screen.renders==0 && DisplayDriver::calls==0);
+
   UITask rescue; now=100; user_btn.event=BUTTON_EVENT_LONG_PRESS;
   rescue.loop();
   CHECK(the_mesh.rescues==1 && rescue.screen.polls==0 && DisplayDriver::calls==0);

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class PublicReleasePolicyTests(unittest.TestCase):
     def test_one_public_version_for_seven_boards_eight_profiles_and_twelve_images(self):
-        self.assertEqual((VERSION, TAG), ("0.24", "smartui-0.24"))
+        self.assertEqual((VERSION, TAG), ("0.25", "smartui-0.25"))
         self.assertEqual(DISTRIBUTION, "public")
         self.assertEqual(PUBLICATION, {
             "draft": False, "prerelease": False, "make_latest": True,
@@ -31,19 +31,19 @@ class PublicReleasePolicyTests(unittest.TestCase):
         from prune_superseded_helper_assets import TAG as cleanup_tag
         self.assertEqual(cleanup_tag, "smartui-0.16")
         self.assertNotEqual(cleanup_tag, TAG)
-        self.assertTrue(all("_UI_0.24" in name for name in FIRMWARE_NAMES))
-        self.assertEqual(ARCHIVE_NAME, "SmartUI_0.24_all-boards.zip")
-        self.assertEqual(NOTES_NAME, "RELEASE_NOTES_SmartUI_0.24_RU.md")
-        self.assertIn("Smart UI 0.24", (ROOT / NOTES_NAME).read_text(encoding="utf-8"))
+        self.assertTrue(all("_UI_0.25" in name for name in FIRMWARE_NAMES))
+        self.assertEqual(ARCHIVE_NAME, "SmartUI_0.25_all-boards.zip")
+        self.assertEqual(NOTES_NAME, "RELEASE_NOTES_SmartUI_0.25_RU.md")
+        self.assertIn("Smart UI 0.25", (ROOT / NOTES_NAME).read_text(encoding="utf-8"))
         validate_release_notes((ROOT / NOTES_NAME).read_text(encoding="utf-8"))
         build_info = (ROOT / "src/helpers/SmartUiBuildInfo.h").read_text(encoding="utf-8")
-        self.assertIn('#define SMARTUI_VERSION "0.24"', build_info)
+        self.assertIn('#define SMARTUI_VERSION "0.25"', build_info)
 
     def test_public_title_and_firmware_spelling_require_exact_version(self):
-        for title in ("# Smart UI 0.24 — release", "# SmartUI 0.24"):
+        for title in ("# Smart UI 0.25 — release", "# SmartUI 0.25"):
             validate_release_notes(title)
-        for title in ("", "Smart UI 0.11", "Smart UI 0.20", "Smart UI 0.21", "Smart UI 0.22", "SmartUI 0.240", "Smart UI 0.24.1",
-                      "SmartUI 0.24 RELEASE_FINALIZATION"):
+        for title in ("", "Smart UI 0.11", "Smart UI 0.20", "Smart UI 0.21", "Smart UI 0.22", "SmartUI 0.250", "Smart UI 0.25.1",
+                      "SmartUI 0.25 RELEASE_FINALIZATION"):
             with self.subTest(title=title), self.assertRaises(ValueError):
                 validate_release_notes(title)
 
@@ -52,30 +52,44 @@ class PublicReleasePolicyTests(unittest.TestCase):
                       "heltec_v4", "heltec_wireless_paper", "heltec_v4_r8"):
             with self.subTest(board=board):
                 source = (ROOT / "variants" / board / "platformio.ini").read_text(encoding="utf-8")
-                self.assertIn('SMARTUI_RELEASE_LABEL=\'"0.24"\'', source)
-                self.assertIn("SmartUI 0.24", source)
+                self.assertIn('SMARTUI_RELEASE_LABEL=\'"0.25"\'', source)
+                self.assertIn("SmartUI 0.25", source)
                 self.assertNotIn("SmartUI 0.06-test.2", source)
                 self.assertNotIn("PRIVATE_RELAY", source)
 
-    def test_publication_requires_explicit_public_target_and_all_checks(self):
+    def test_read_only_draft_requires_explicit_public_target_and_all_checks(self):
         workflow = (ROOT / ".github/workflows/smartui-ci.yml").read_text(encoding="utf-8")
-        publish = workflow.split("  publish-public-release:", 1)[1]
+        publish = workflow.split("  verify-public-draft:", 1)[1]
         for guard in ("github.repository == 'YaziAranea/MeshCore'",
                       "github.event.repository.private == false",
                       "github.event_name == 'workflow_dispatch'",
                       "inputs.publish_experimental",
-                      "github.ref == 'refs/heads/smartui-0.24'",
-                      "needs: release-gate"):
+                      "github.ref == 'refs/heads/smartui-0.25'",
+                      "Required public release gate", ".run_attempt == $attempt",
+                      ".head_sha == $sha", "actions: read", "steps.candidate.outputs.run_id"):
             self.assertIn(guard, publish)
         self.assertIn('.full_name == "YaziAranea/MeshCore" and .private == false and .visibility == "public"', publish)
         self.assertEqual(publish.count("          check_public_target\n"), 2)
-        self.assertLess(publish.index("          check_public_target\n"), publish.index('tag="smartui-0.24"'))
-        self.assertLess(publish.rindex("          check_public_target\n"), publish.index('gh release edit "$tag"'))
-        self.assertIn("--prerelease=false", publish)
-        self.assertIn("--latest=true", publish)
-        self.assertIn('test "$latest_tag" = "$tag"', publish)
-        self.assertIn('test "$final_tag_sha" = "$GITHUB_SHA"', publish)
-        self.assertIn('assert len(local) == 20', publish)
+        self.assertIn('--require-archive --channel stable', publish)
+        self.assertIn('--run-id "$CANDIDATE_RUN" --attempt "$CANDIDATE_ATTEMPT"', publish)
+        self.assertIn('test -z "$refs"', publish)
+        self.assertIn('.id == $run', publish)
+        self.assertIn('.draft == true and .prerelease == false', publish)
+        self.assertIn('contents: read', publish)
+        self.assertNotIn('contents: write', workflow)
+        self.assertGreaterEqual(publish.count('gh api '), 6)
+        self.assertEqual(publish.count('gh api '), publish.count('gh api --method GET '))
+        for action in ("--clobber", "gh release ", "pio run", "package_smartui_release.py",
+                       "git/refs/tags/", "--force", "curl ", "gh auth ", "git push"):
+            self.assertNotIn(action, publish)
+        self.assertEqual(workflow.count("if: github.event_name != 'workflow_dispatch' || !inputs.publish_experimental"), 5)
+        self.assertEqual(workflow.count(" -t clean"), 2)
+        self.assertEqual(workflow.count("          cmp "), 3)
+        self.assertIn("test_channel_persistence.py --littlefs", workflow)
+        self.assertIn("test_t114_gpio_ownership.py", workflow)
+        self.assertIn("test_release_evidence.py", workflow)
+        for job in ("package-release", "build-display-compatibility", "native-tests", "ui-qa"):
+            self.assertIn("- " + job, workflow.split("  release-gate:", 1)[1].split("  verify-public-draft:", 1)[0])
         for test in ("test_contact_persistence.py", "test_paper_shutdown_v007.py",
                      "test_release_source_guard.py", "test_public_release_policy.py",
                      "test_device_settings.py", "test_adc_calibration_service.py", "test_headless_runtime.py",
@@ -98,7 +112,11 @@ class PublicReleasePolicyTests(unittest.TestCase):
         uf2_build = workflow.split("  build-uf2:", 1)[1].split("  validate-uf2:", 1)[0]
         self.assertIn('pio run -e "${{ matrix.environment }}"\n', uf2_build)
         self.assertNotIn('python tools/prune_superseded_helper_assets.py', publish)
-        self.assertLess(publish.index('gh release upload "$tag"'), publish.index('assert local.keys() == assets.keys()'))
+        order = ('          verify_bundle\n', '          check_public_target\n', 'release_id="$(gh api',
+                 'gh api --method GET "$api/releases/$release_id"',
+                 'verify_bundle --remote "$snapshot" --target-ref "$target"')
+        self.assertGreater(publish.rindex("          check_public_target\n"), publish.index(order[-1]))
+        self.assertEqual(sorted(publish.index(s) for s in order), [publish.index(s) for s in order])
         self.assertIn("python -B -m unittest discover -s tools/smartui-cli/tests -v", workflow)
         for archived in ("python tools/test_smartui_api.py", "python tools/test_smartui_sync_api.py",
                          "discover -s tools/smartui-api/tests"):
@@ -151,21 +169,21 @@ class PublicReleasePolicyTests(unittest.TestCase):
         self.assertIn("extends = env:ProMicro_ra62_companion_radio_ble", profile)
         self.assertIn("-D SMARTUI_HEADLESS=1", profile)
         self.assertNotIn("-UMESHCORE_UI_VERSION", profile)
-        self.assertIn('build_unflags = -D MESHCORE_UI_VERSION=\'"ProMicro SmartUI 0.24"\'', profile)
+        self.assertIn('build_unflags = -D MESHCORE_UI_VERSION=\'"ProMicro SmartUI 0.25"\'', profile)
         # Bare -D would remove both tuples in PlatformIO ProcessUnFlags.
         # The old value must match exactly and the replacement stays in flags.
         flags = profile.split("build_flags =", 1)[1]
-        self.assertIn('MESHCORE_UI_VERSION=\'"ProMicro Headless SmartUI 0.24"\'', flags)
+        self.assertIn('MESHCORE_UI_VERSION=\'"ProMicro Headless SmartUI 0.25"\'', flags)
         parent = (ROOT / "variants/promicro/platformio.ini").read_text(encoding="utf-8")
-        self.assertIn('-D MESHCORE_UI_VERSION=\'"ProMicro SmartUI 0.24"\'', parent)
+        self.assertIn('-D MESHCORE_UI_VERSION=\'"ProMicro SmartUI 0.25"\'', parent)
         from validate_release_uf2 import EXPECTED
-        name = "ProMicro_FakeTec_RA62_Headless_UI_0.24.uf2"
-        self.assertEqual(EXPECTED[name], b"ProMicro Headless SmartUI 0.24")
+        name = "ProMicro_FakeTec_RA62_Headless_UI_0.25.uf2"
+        self.assertEqual(EXPECTED[name], b"ProMicro Headless SmartUI 0.25")
         metadata = firmware_metadata(name, "0" * 40)
         self.assertEqual(metadata["environment"], "SmartUI_ProMicro_headless")
         self.assertEqual(metadata["board"], "ProMicro RA62")
         self.assertTrue(metadata["headless"])
-        self.assertFalse(firmware_metadata("ProMicro_RA62_UI_0.24.uf2", "0" * 40)["headless"])
+        self.assertFalse(firmware_metadata("ProMicro_RA62_UI_0.25.uf2", "0" * 40)["headless"])
         workflow = (ROOT / ".github/workflows/smartui-ci.yml").read_text(encoding="utf-8")
         matrix = workflow.split("  build-uf2:", 1)[1].split("    steps:", 1)[0]
         self.assertEqual(matrix.count("          - board:"), 4)
@@ -174,10 +192,10 @@ class PublicReleasePolicyTests(unittest.TestCase):
 
     def test_esp_profile_order_and_r8_identity_are_unambiguous(self):
         expected = (
-            ("Heltec_v3_companion_radio_ble_smartui", "Heltec_V3_UI_0.24", "Heltec V3 OLED"),
-            ("heltec_v4_3_companion_radio_ble_femon_smartui", "Heltec_V4.3_UI_0.24", "Heltec V4.3 OLED FEM ON"),
-            ("Heltec_Wireless_Paper_companion_radio_ble_smartui_full", "Paper_UI_0.24", "Wireless Paper FULL"),
-            ("heltec_v4_r8_companion_radio_ble_femon_smartui", "Heltec_V4_R8_UI_0.24", "Heltec V4 R8 OLED FEM ON"),
+            ("Heltec_v3_companion_radio_ble_smartui", "Heltec_V3_UI_0.25", "Heltec V3 OLED"),
+            ("heltec_v4_3_companion_radio_ble_femon_smartui", "Heltec_V4.3_UI_0.25", "Heltec V4.3 OLED FEM ON"),
+            ("Heltec_Wireless_Paper_companion_radio_ble_smartui_full", "Paper_UI_0.25", "Wireless Paper FULL"),
+            ("heltec_v4_r8_companion_radio_ble_femon_smartui", "Heltec_V4_R8_UI_0.25", "Heltec V4 R8 OLED FEM ON"),
         )
         self.assertEqual(len(ESP_ENVS), len(ESP_PAIRS))
         self.assertEqual(len(BOARD_NAMES), len(NRF_ENVS) + len(ESP_ENVS))

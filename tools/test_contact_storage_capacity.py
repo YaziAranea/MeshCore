@@ -85,6 +85,7 @@ struct Host : DataStoreHost {
   explicit Host(unsigned count) {
     for (unsigned i = 0; i < count; ++i) {
       ContactInfo c;
+      c.type = ADV_TYPE_CHAT;
       std::memcpy(c.id.pub_key, &i, sizeof(i));
       std::snprintf(c.name, sizeof(c.name), "contact %u", i);
       contacts.push_back(c);

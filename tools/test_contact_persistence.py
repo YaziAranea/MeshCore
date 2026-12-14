@@ -63,7 +63,8 @@ static void expectAt(bool value, const char* expression, unsigned line) {
 struct ContactInfo {
   struct { uint8_t pub_key[32] = {}; } id;
   char name[32] = {};
-  uint8_t type = ADV_TYPE_CHAT, flags = 0, out_path_len = 0;
+  uint8_t type = ADV_TYPE_NONE, flags = 0, out_path_len = 0;
+  bool shared_secret_valid = false;
   uint8_t out_path[64] = {};
   uint32_t last_advert_timestamp = 0, lastmod = 0;
   int32_t gps_lat = 0, gps_lon = 0;
@@ -158,8 +159,19 @@ public:
   FakeClock clock;
   FakeClock* _ms = &clock;
   FakeFS fs;
-  DataStore store{fs};
-  DataStore* _store = &store;
+  // Opaque identities only. Exercise the post-validation transaction without
+  // keys, transports or devices. Intentionally no contact reload API.
+  struct Store : DataStore {
+    using DataStore::DataStore;
+    unsigned identity_calls = 0;
+    bool identity_write_ok = true;
+    bool saveMainIdentity(unsigned) { ++identity_calls; return identity_write_ok; }
+  };
+  Store store{fs};
+  Store* _store = &store;
+  unsigned self_id = 1;
+  void resetContactIdentityState();
+  void commitImportedIdentity(unsigned identity);
   std::vector<ContactInfo> contacts;
   mesh::storage::DeferredSavePolicy dirty_contacts;
   mesh::storage::DeferredSaveResponseGate contacts_save_response_gate;
@@ -169,6 +181,17 @@ public:
   FakePacketManager* _mgr = &manager;
   bool storage_recovery_required = false;
   bool reject_update = false, reject_add = false, reject_remove = false;
+  bool overwrite = false;
+  std::vector<uint8_t> evictions;
+  int getTotalContactSlots() const { return static_cast<int>(contacts.size()); }
+  int getNumContacts() const { return getTotalContactSlots() - MAX_ANON_CONTACTS; }
+  bool shouldOverwriteWhenFull() const { return overwrite; }
+  ContactInfo* oldestReplaceableContact();
+  void onContactOverwrite(const uint8_t* key) {
+    expect(fs.files.at("/contacts3")[32] == 'u'); // new slot already published
+    evictions.push_back(key[0]);
+    _store->deleteBlobByKey(key, PUB_KEY_SIZE);
+  }
   std::vector<int> responses;
   std::vector<unsigned> writes_at_response;
   uint8_t cmd_frame[176] = {};
@@ -184,7 +207,7 @@ public:
   }
   FakeClock* getRTCClock() { return &clock; }
   bool updateContactFromFrame(ContactInfo& contact, uint32_t&, uint8_t* frame, size_t) {
-    if (reject_update) return false;
+    if (reject_update) { contact.name[0] = '!'; return false; }
     std::memcpy(contact.id.pub_key, frame + 1, PUB_KEY_SIZE);
     std::strcpy(contact.name, "updated contact");
     contact.type = ADV_TYPE_CHAT;
@@ -229,12 +252,17 @@ static void testEspPendingIsNotThrottle() {
   esp_tx::SerialBLEInterface ble;
   esp_tx::tick = 1000; ble._last_write = 1000;
   expect(ble.isWriteBusy() && !ble.hasPendingTx());
-  esp_tx::tick += 60; ble.send_queue_len = 1;
+  esp_tx::tick += 59; ble.send_queue_len = 3;
+  expect(ble.isWriteBusy() && ble.hasPendingTx());
+  ++esp_tx::tick;
   expect(!ble.isWriteBusy() && ble.hasPendingTx());
+  ble.send_queue_len = 4;
+  expect(ble.isWriteBusy() && ble.hasPendingTx());
   ble.send_queue_len = 0; expect(!ble.hasPendingTx());
 }
 static ContactInfo contact(uint8_t key = 1) {
   ContactInfo c;
+  c.type = ADV_TYPE_CHAT;
   c.id.pub_key[0] = key;
   for (unsigned i = 1; i < 32; ++i) c.id.pub_key[i] = 0;
   std::strcpy(c.name, "original contact");
@@ -457,11 +485,123 @@ static void testDurableCommands() {
   MyMesh invalid; seed(invalid); invalid.reject_update = true;
   invalid.command(CMD_ADD_UPDATE_CONTACT);
   expect(invalid.responses.back() == ERR_CODE_ILLEGAL_ARG && invalid.fs.writes == 0);
+  expect(legacyBytes(invalid.contacts.front()) == legacyBytes(contact()));
   invalid.command(CMD_REMOVE_CONTACT, 99);
   expect(invalid.responses.back() == ERR_CODE_NOT_FOUND && invalid.fs.writes == 0);
   invalid.reject_update = false; invalid.reject_add = true;
   invalid.command(CMD_ADD_UPDATE_CONTACT, 2);
   expect(invalid.responses.back() == ERR_CODE_TABLE_FULL && invalid.fs.writes == 0);
+}
+static void testImportWithPendingContacts() {
+  for (unsigned mode = 0; mode < 4; ++mode) {
+    MyMesh m; seed(m);
+    m.contacts.front().shared_secret_valid = true;
+    m.contacts.front().remote_cli_timestamp = 37;
+    m.command(CMD_RESET_PATH);
+    expect(m.dirty_contacts.pending() && m.fs.writes == 0);
+    if (mode == 1) m.fs.short_write_at = 1;
+    if (mode == 2) m.store.identity_write_ok = false;
+    if (mode == 3) { m.clock.now += LAZY_CONTACTS_WRITE_DELAY; m.serviceStorage(); }
+    m.commitImportedIdentity(2);
+    const bool imported = mode == 0 || mode == 3;
+    expect(m.responses.back() == (imported ? 0 : ERR_CODE_FILE_IO_ERROR));
+    expect(m.self_id == (imported ? 2U : 1U));
+    expect(m.contacts.front().shared_secret_valid == !imported);
+    expect(m.contacts.front().remote_cli_timestamp == (imported ? 0U : 37U));
+    expect(m.store.identity_calls == (mode == 1 ? 0U : 1U));
+    expect(m.dirty_contacts.pending() == (mode == 1));
+    expect(m.contacts.at(0).out_path_len == OUT_PATH_UNKNOWN);
+    expect(m.fs.writes == 1);
+    if (mode == 1) {
+      expect(m.fs.files.at("/contacts3").at(71) == contact().out_path_len);
+      m.commitImportedIdentity(2);
+      expect(m.self_id == 2 && m.store.identity_calls == 1);
+      expect(!m.contacts.front().shared_secret_valid);
+    }
+    expect(!m.dirty_contacts.pending());
+    expect(m.fs.files.at("/contacts3").at(71) == OUT_PATH_UNKNOWN);
+  }
+}
+static void testIdentityWithoutContactReload() {
+  MyMesh m;
+  // A promoted contact in the reserved area must survive along with all
+  // regular contacts. Anonymous entries must not follow the old identity.
+  for (int i = 0; i < MAX_ANON_CONTACTS + MAX_CONTACTS; ++i) {
+    auto c = contact(static_cast<uint8_t>(i + 1));
+    if (i > 0 && i < MAX_ANON_CONTACTS) c.type = ADV_TYPE_NONE;
+    c.shared_secret_valid = true;
+    c.remote_cli_timestamp = 17;
+    m.contacts.push_back(c);
+  }
+  expect(m.saveContacts());
+  const auto expected = m.fs.files.at("/contacts3");
+  const auto original = m.contacts;
+  m.fs.open_fail = "/contacts3";
+  m.commitImportedIdentity(2);
+  expect(m.self_id == 2 && m.responses.back() == 0);
+  expect(m.contacts.size() == original.size());
+  for (size_t i = 0; i < original.size(); ++i) {
+    const auto& c = m.contacts[i];
+    if (original[i].type == ADV_TYPE_NONE) {
+      expect(c.type == ADV_TYPE_NONE && c.id.pub_key[0] == 0);
+    } else {
+      expect(legacyBytes(c) == legacyBytes(original[i]));
+    }
+    expect(!c.shared_secret_valid && c.remote_cli_timestamp == 0);
+  }
+  m.fs.open_fail.clear();
+  expect(m.saveContacts());
+  expect(m.fs.files.at("/contacts3") == expected);
+}
+static void testFullTableReplacement() {
+  for (unsigned mode = 0; mode < 6; ++mode) {
+    MyMesh m;
+    m.overwrite = mode != 0;
+    // Reserved slots come first and must never be offered for eviction.
+    for (int i = 0; i < MAX_ANON_CONTACTS; ++i) {
+      auto anon = contact(0); anon.type = ADV_TYPE_NONE; anon.flags = 0; anon.lastmod = 0;
+      m.contacts.push_back(anon);
+    }
+    Bytes initial;
+    for (int i = 0; i < MAX_CONTACTS; ++i) {
+      auto c = contact(static_cast<uint8_t>(i + 1));
+      c.flags = (mode == 1 || i == 1) ? 1 : 0;
+      c.lastmod = i == 1 ? 0 : i + 1; // older favourite must survive
+      c.remote_cli_timestamp = 90 + i;
+      m.contacts.push_back(c);
+      const auto bytes = legacyBytes(c);
+      initial.insert(initial.end(), bytes.begin(), bytes.end());
+    }
+    const auto original = m.contacts;
+    m.fs.files["/contacts3"] = initial;
+    if (mode == 2) m.fs.short_write_at = 1;
+    if (mode == 3) m.fs.short_write_at = MAX_CONTACTS;
+    if (mode == 4) m.fs.rename_fail_source = "/contacts3.tmp";
+    m.command(CMD_ADD_UPDATE_CONTACT, 250);
+    expect(m.getNumContacts() == MAX_CONTACTS);
+    expect(m.responses.size() == 1);
+    const bool saved = mode == 5;
+    expect(m.responses[0] == (saved ? 0 : mode < 2 ? ERR_CODE_TABLE_FULL : ERR_CODE_FILE_IO_ERROR));
+    expect(m.evictions.size() == (saved ? 1U : 0U));
+    expect(m.store.deleted_blobs == (saved ? 1U : 0U));
+    for (int i = 0; i < m.getTotalContactSlots(); ++i) {
+      const auto& cur = m.contacts[i];
+      if (saved && i == MAX_ANON_CONTACTS) {
+        expect(m.evictions[0] == 1 && cur.id.pub_key[0] == 250 && cur.remote_cli_timestamp == 0);
+      } else {
+        expect(legacyBytes(cur) == legacyBytes(original[i]));
+        expect(cur.remote_cli_timestamp == original[i].remote_cli_timestamp);
+      }
+    }
+    if (saved) {
+      expect(m.fs.files.at("/contacts3.bak") == initial);
+      expect(m.fs.files.at("/contacts3").size() == initial.size());
+    } else {
+      expect(m.fs.files.at("/contacts3") == initial);
+      m.fs.rename_fail_source.clear();
+      expect(m.saveContacts() && m.fs.files.at("/contacts3") == initial);
+    }
+  }
 }
 static void testQueuedResponseBeforeOldBatchSave() {
   MyMesh old; seed(old); old.scheduleContactsSave();
@@ -599,7 +739,8 @@ static void testLayoutAndStorageFailures() {
 int main() {
   testResetAndSchedule(); testTimersAndFlush();
   testRetryBackoff(); testExplicitFlushDuringBackoff();
-  testDurableCommands(); testLayoutAndStorageFailures();
+  testDurableCommands(); testFullTableReplacement(); testLayoutAndStorageFailures();
+  testImportWithPendingContacts(); testIdentityWithoutContactReload();
   testQueuedResponseBeforeOldBatchSave();
   testEspPendingIsNotThrottle();
   std::printf("PASS: %u contact persistence assertions (extracted production C++)\n", checks);
@@ -621,13 +762,22 @@ def main():
                "static File openStorageRead(", "static bool digestFile(",
                "static bool commitScratch(", "static bool fixedRecordFileValid(",
                "static bool encodedPathLenValid(", "static bool contactRecordFileValid("]
-    production = function(store, "struct FileDigest") + ";\n"
+    base = (ROOT / "src/helpers/BaseChatMesh.cpp").read_text(encoding="utf-8")
+    defines += "\n#define MAX_CONTACTS 200\n#define MAX_ANON_CONTACTS 8\n"
+    production = function(base, "ContactInfo* BaseChatMesh::oldestReplaceableContact(").replace(
+        "BaseChatMesh::", "MyMesh::") + "\n"
+    production += function(base, "void BaseChatMesh::resetContactIdentityState(").replace(
+        "BaseChatMesh::", "MyMesh::") + "\n"
+    production += function(store, "struct FileDigest") + ";\n"
     production += "\n".join(function(store, name) for name in helpers)
     production += function(store, "bool DataStore::saveContacts(")
     production += function(mesh, "static bool save_filter(")
     production += function(mesh, "void MyMesh::scheduleContactsSave(")
     production += function(mesh, "bool MyMesh::saveContacts(")
     production += function(mesh, "bool MyMesh::flushPendingStorage(")
+    imported = block(mesh, mesh.index("if (cmd_frame[0] == CMD_IMPORT_PRIVATE_KEY"))
+    transaction = imported[imported.index("if (flushPendingStorage()"):imported.index("#else")]
+    production += "void MyMesh::commitImportedIdentity(unsigned identity) {" + transaction.rsplit("}", 1)[0] + "}\n"
     production += function(mesh, "bool MyMesh::hasPendingWork(")
     branches = [block(mesh, mesh.index("if (cmd_frame[0] == " + name))
                 for name in ["CMD_RESET_PATH", "CMD_ADD_UPDATE_CONTACT", "CMD_REMOVE_CONTACT"]]
@@ -649,6 +799,8 @@ public:
 };
 '''
     production += re.search(r"^#define\s+BLE_WRITE_MIN_INTERVAL\s+.*$", esp_ble, re.M).group() + "\n"
+    esp_header = (ROOT / "src/helpers/esp32/SerialBLEInterface.h").read_text(encoding="utf-8")
+    production += re.search(r"^\s*#define\s+FRAME_QUEUE_SIZE\s+.*$", esp_header, re.M).group() + "\n"
     production += function(esp_ble, "bool SerialBLEInterface::isWriteBusy(")
     production += function(esp_ble, "bool SerialBLEInterface::hasPendingTx(") + "}\n"
     with tempfile.TemporaryDirectory(prefix="contact-persistence-") as folder:

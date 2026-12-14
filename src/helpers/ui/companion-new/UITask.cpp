@@ -2538,6 +2538,7 @@ static bool nextWrappedRichLine(DisplayDriver& display, const char*& src, char* 
   if (*src == 0 || out_len == 0) return false;
 
   size_t used = 0;
+  bool explicit_break = false;
   size_t last_space_out = 0;
   const char* last_space_src = NULL;
   const char* p = src;
@@ -2554,6 +2555,7 @@ static bool nextWrappedRichLine(DisplayDriver& display, const char*& src, char* 
       continue;
     }
     if (*p == '\n') {
+      explicit_break = true;
       p += consumed;
       break;
     }
@@ -2587,7 +2589,9 @@ static bool nextWrappedRichLine(DisplayDriver& display, const char*& src, char* 
   src = p;
   while (*src == ' ') src++;
   out[used] = 0;
-  return used > 0;
+  // An empty paragraph consumes one line. Only EOF/no progress stops the
+  // feed's measure and paint loops, including on the combined T114 row.
+  return used > 0 || explicit_break;
 }
 
 static int uiRichLineHeight(DisplayDriver& display) {
@@ -3888,6 +3892,10 @@ class HomeScreen : public UIScreen {
   uint8_t _quick_target_contact_pubkey[PUB_KEY_SIZE];
   char _quick_target_identity_label[32];
   char _quick_keyboard_text[UI_QUICK_REPLY_KEYBOARD_TEXT_MAX];
+  char _quick_tx_draft[UI_QUICK_REPLY_KEYBOARD_TEXT_MAX] = {};
+  char _quick_failed_draft[UI_QUICK_REPLY_KEYBOARD_TEXT_MAX] = {};
+  uint8_t _quick_tx_contact[PUB_KEY_SIZE] = {};
+  bool _quick_tx_direct = false;
 #endif
 #if UI_COMPACT_SETTINGS_MENU == 1
   uint8_t _compact_settings_depth;
@@ -4351,17 +4359,20 @@ class HomeScreen : public UIScreen {
     if (count <= 0) return;
     count = selectChatRenderCount(display, count);
     if (count <= 0) return;
-    // A revision identifies content, including equal-second arrivals and FIFO
-    // shifts. Timestamp XORs can collide and retain an obsolete scroll limit.
-    uint32_t newest_ts = the_mesh.getRecentChannelMessagesRevision();
-    uint32_t layout_sig = newest_ts;
-
+    // History is immutable and newest-first. An arrival in another channel
+    // can only evict rows at the oldest end of the filtered view.
+    const uint32_t visible_revision = chat[0].revision;
+    const bool same_view = _chat_layout_valid && _chat_layout_ts == visible_revision &&
+        _chat_layout_font == display.getUiFont() && _chat_layout_width == display.width();
     int total_h = _chat_layout_total_h;
-    if (!_chat_layout_valid || _chat_layout_ts != layout_sig || _chat_layout_count != count ||
-        _chat_layout_font != display.getUiFont() || _chat_layout_width != display.width()) {
+    if (!same_view || _chat_layout_count != count) {
       total_h = renderChatFeed(display, count, 0, 0, false);
+      if (same_view && count < _chat_layout_count) {
+        // Preserve the visible lines when the FIFO drops an older row above.
+        _chat_scroll_px += total_h - _chat_layout_total_h;
+      }
       _chat_layout_total_h = total_h;
-      _chat_layout_ts = layout_sig;
+      _chat_layout_ts = visible_revision;
       _chat_layout_count = count;
       _chat_layout_font = display.getUiFont();
       _chat_layout_width = display.width();
@@ -4373,8 +4384,8 @@ class HomeScreen : public UIScreen {
     const int visible_h = display.height() - header_h;
     int max_scroll = total_h > visible_h ? total_h - visible_h : 0;
 
-    if (_chat_latest_ts != newest_ts) {
-      _chat_latest_ts = newest_ts;
+    if (_chat_latest_ts != visible_revision) {
+      _chat_latest_ts = visible_revision;
       _chat_scroll_px = max_scroll;
       _chat_scroll_dir = -1;
       _chat_pause_until = smartui::optionalDeadlineAfter(
@@ -4493,6 +4504,7 @@ class HomeScreen : public UIScreen {
 
   void cancelAdcEdit() {
     _adc_edit = false;
+    _adc_reset_confirm = false;
     _adc_draft = 0.0f;
   }
 #endif
@@ -6052,7 +6064,6 @@ class HomeScreen : public UIScreen {
         break;
       case HomePage::ADC_RESET:
         cancelAdcEdit();
-        _adc_reset_confirm = false;
         _page = HomePage::ADC_RESET;
         break;
 #endif
@@ -7096,7 +7107,7 @@ class HomeScreen : public UIScreen {
     _quick_keyboard_text[0] = 0;
   }
 
-  void openQuickKeyboard() {
+  void openQuickKeyboard(bool recover_failed = true) {
     _quick_keyboard_open = true;
     _quick_direct_reply = false;
     _quick_keyboard_page = 0;
@@ -7107,13 +7118,17 @@ class HomeScreen : public UIScreen {
     _quick_contact_initial = -1;
     clearQuickTargetIdentity();
     _quick_keyboard_text[0] = 0;
+    if (recover_failed && _quick_failed_draft[0]) {
+      memcpy(_quick_keyboard_text, _quick_failed_draft, sizeof(_quick_keyboard_text));
+      _quick_failed_draft[0] = 0;
+    }
   }
 
   bool beginDirectReply(const uint8_t* pub_key, const char* name) {
     if (pub_key == NULL) return false;
     ContactInfo* contact = the_mesh.lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
     if (contact == NULL || contact->type != ADV_TYPE_CHAT) return false;
-    openQuickKeyboard();
+    openQuickKeyboard(false);
     _quick_reply_open = true;
     _quick_direct_reply = true;
     _quick_target_identity_valid = true;
@@ -7127,7 +7142,7 @@ class HomeScreen : public UIScreen {
 
   bool openCannedQuickReply() {
     const char* text = quickReplyLabel();
-    openQuickKeyboard();
+    openQuickKeyboard(false);
     if (!appendQuickKeyboardText(text)) {
       resetQuickKeyboard();
       _task->showAlert("Текст заполнен", 800);
@@ -7253,20 +7268,44 @@ class HomeScreen : public UIScreen {
 
   bool finishQuickKeyboardSend(bool sent) {
     if (sent) {
-      if (_quick_target_mode == QR_TARGET_CONTACT || _quick_target_mode == QR_TARGET_CONTACT_HOME)
-        _quick_recent_contacts.remember(_quick_target_contact_pubkey);
+      memcpy(_quick_tx_draft, _quick_keyboard_text, sizeof(_quick_tx_draft));
+      _quick_tx_direct = _quick_target_mode == QR_TARGET_CONTACT ||
+                         _quick_target_mode == QR_TARGET_CONTACT_HOME;
+      if (_quick_tx_direct)
+        memcpy(_quick_tx_contact, _quick_target_contact_pubkey, sizeof(_quick_tx_contact));
       _quick_confirm_open = false;
       _quick_target_mode = QR_TARGET_CLOSED;
       clearQuickTargetIdentity();
       _quick_keyboard_open = false;
       _quick_reply_open = false;
       _quick_keyboard_text[0] = 0;
-      _task->notify(UIEventType::ack);
-      _task->showAlert("Отправлено", 900);
+      _task->showAlert("В очереди", 900);
     } else {
       _task->showAlert("Ошибка отправки", 1000);
     }
     return true;
+  }
+
+  void serviceQuickReplyStatus() {
+    const auto status = the_mesh.takeQuickReplyStatus(_quick_tx_draft);
+    using Status = decltype(the_mesh.takeQuickReplyStatus(_quick_tx_draft));
+    if (status == Status::Idle) return;
+    if (status == Status::Delivered) {
+      _task->notify(UIEventType::ack);
+      _task->showAlert("Узел подтвердил", 1300);
+      return;
+    }
+    if (status == Status::Sent) {
+      if (_quick_tx_direct) _quick_recent_contacts.remember(_quick_tx_contact);
+      _task->showAlert("Отправлено", 1000);
+    } else {
+      // Retain a single failed draft in RAM. Never overwrite a new edit or
+      // silently reuse the previous target. "Write" restores only the text.
+      memcpy(_quick_failed_draft, _quick_tx_draft, sizeof(_quick_failed_draft));
+      _task->showAlert("Сбой. Черновик", 1800);
+    }
+    _quick_tx_draft[0] = 0;
+    _quick_tx_direct = false;
   }
 
   bool selectQuickTarget() {
@@ -8072,6 +8111,12 @@ class HomeScreen : public UIScreen {
   }
 
 public:
+  void serviceQuickReply() {
+#if UI_QUICK_REPLY_KEYBOARD
+    serviceQuickReplyStatus();
+#endif
+  }
+
   HomeScreen(UITask* task, mesh::RTCClock* rtc, SensorManager* sensors, NodePrefs* node_prefs)
      : _task(task), _rtc(rtc), _sensors(sensors), _node_prefs(node_prefs), _page(defaultHomePage()),
        _settings_open(false), _quick_reply_open(false), _quick_reply_idx(0),
@@ -8106,6 +8151,8 @@ public:
 #endif
 #endif
        }
+
+  bool isWaitingForShutdownRelease() const { return _shutdown_init; }
 
   bool hasActiveComposeSession() const {
 #if UI_QUICK_REPLY_KEYBOARD
@@ -8171,10 +8218,6 @@ public:
     _chat_layout_total_h = 0;
     for (int i = 0; i < UI_CHAT_LIST_SIZE; i++) _chat_item_h[i] = 0;
     _shutdown_init = false;
-#if UI_ADC_MULTIPLIER_PAGE == 1
-    _adc_edit = false;
-    _adc_draft = 0.0f;
-#endif
   }
 
   void readGpsUiState(bool& enabled, bool& valid, int& sats) const {
@@ -9066,13 +9109,9 @@ public:
       uiPopFont(display, list_font);
 #endif
     } else if (_page == HomePage::NETWORK) {
-      int raw_count = the_mesh.getRecentNetworkStatus(network_status, UI_RECENT_LIST_SIZE);
-      int count = 0;
-      for (int i = 0; i < raw_count; i++) {
-        if (network_status[i].flags & NETWORK_STATUS_CHANNEL_TRAFFIC) continue;
-        if (count != i) network_status[count] = network_status[i];
-        count++;
-      }
+      // Board row limits apply to visible nodes, not intervening channel messages.
+      int count = the_mesh.getRecentNetworkStatus(network_status, UI_RECENT_LIST_SIZE,
+          NETWORK_STATUS_MAX_AGE_SECS, NETWORK_STATUS_CHANNEL_TRAFFIC);
 #if UI_V4_3_OLED_PROFILE
       uint8_t list_font = uiPushCompactChromeFont(display);
 #endif
@@ -10222,7 +10261,7 @@ public:
 #if UI_QUICK_REPLY_KEYBOARD
         if (_quick_reply_idx == quickReplyKeyboardIndex()) {
           openQuickKeyboard();
-          _task->showAlert("Клавиатура", 700);
+          _task->showAlert(_quick_keyboard_text[0] ? "Черновик" : "Клавиатура", 700);
         } else if (_quick_reply_idx == quick_reply_count + 1) {
           _chat_filter_open = true;
           _chat_filter_cursor = 0;
@@ -11407,6 +11446,14 @@ void UITask::updateUptime(uint32_t now) {
   // Unsigned subtraction deliberately carries across the 32-bit millis wrap.
   _uptime_accumulated_ms += (uint32_t)(now - _uptime_last_millis);
   _uptime_last_millis = now;
+
+  // Retire one-shot UI deadlines on every tick, even with the panel off or
+  // another reason holding the lock. A stale signed deadline looks pending
+  // again half a millis() cycle after expiry.
+  if (_display_wake_lock_until && smartui::deadlineReached(now, (uint32_t)_display_wake_lock_until))
+    _display_wake_lock_until = 0;
+  if (_alert_expiry && smartui::deadlineReached(now, (uint32_t)_alert_expiry))
+    _alert_expiry = 0;
 }
 
 bool UITask::isNotifyGpioBlocked(int pin) const {
@@ -14751,6 +14798,9 @@ void UITask::handlePendingPopupWake() {
   // Keep notification output/unread state, but do not steal editor or target
   // focus. The pending preview opens after send or explicit exit.
   if (hasActiveComposeSession()) return;
+  // The confirming press still belongs to HomeScreen::poll(). Do not defer
+  // its release to a later reply. Keep the popup if storage refuses shutdown.
+  if (home != NULL && ((HomeScreen*)home)->isWaitingForShutdownRelease()) return;
   if (_display == NULL || msg_preview == NULL) {
     _popup_pending = false;
     return;
@@ -14955,6 +15005,9 @@ void UITask::loop() {
   updateUptime((uint32_t)millis());
   debugHeartbeat();
   updateConnectionState();
+  if (!_storage_recovery_active && home) ((HomeScreen*)home)->serviceQuickReply();
+  if (!_storage_recovery_active && the_mesh.takeInboxOverflow())
+    showAlert("Очередь полна", 1800);
   nightModeHandler();
 #if SMARTUI_CONNECTION_SELECTOR
   connectionApprovalHandler();

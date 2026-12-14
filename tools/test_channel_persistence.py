@@ -3,7 +3,10 @@
 
 Compiles the actual DataStore functions against an in-memory file system.
 Both ESP32 and nRF52 open/write paths run without attached devices.
+--littlefs additionally remounts Adafruit littlefs 1.7 RAM images after cuts.
 """
+import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -27,7 +30,9 @@ def production():
     source = (ROOT / "examples/companion_radio/DataStore.cpp").read_text(encoding="utf-8")
     names = ("static bool makeSiblingPath(", "static bool prepareScratch(", "static File openScratch(",
              "static File openStorageRead(", "static bool digestFile(", "static bool filesMatch(",
-             "static bool commitScratch(",
+             "static bool commitScratch(", "static bool fixedRecordFileValid(",
+             "static bool encodedPathLenValid(", "static bool contactRecordFileValid(",
+             "static mesh::storage::RecoveryCandidate chooseContactCandidate(",
              "static bool channelRecordFileValid(", "static mesh::storage::RecoveryCandidate chooseChannelCandidate(",
              "static const char* candidatePath(", "static bool copyFileTransactional(",
              "File DataStore::openRead(FILESYSTEM* fs, const char* filename)",
@@ -36,8 +41,9 @@ def production():
     structs = ["struct FileDigest"]
     if "struct ChannelFiles {" in source:
         structs.append("struct ChannelFiles")
-    else:
-        names = names[:7] + ("static bool fixedRecordFileValid(",) + names[7:]
+        if "struct ChannelSnapshot {" in source:
+            structs.append("struct ChannelSnapshot")
+            names = tuple(n for n in names if n != "static const char* candidatePath(")
     return "\n".join(definition(source, name) + ";" for name in structs) + "\n" + "\n".join(
         definition(source, name) for name in names)
 
@@ -49,6 +55,13 @@ HARNESS = r'''
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
+#include <new>
+#define MAX_GROUP_CHANNELS 40
+#define OUT_PATH_UNKNOWN 0xff
+#define MAX_PATH_SIZE 64
+#define ADV_TYPE_CHAT 1
+#define ADV_TYPE_SENSOR 4
 #include <string>
 #include <vector>
 #include "helpers/StorageTransaction.h"
@@ -72,6 +85,9 @@ struct File;
 struct FakeFS {
   std::map<std::string, Bytes> files;
   std::string read_failure;
+  unsigned primary_reads = 0;
+  unsigned fail_on_read = 0;
+  size_t fail_at_offset = 0;
   std::string open_failure;
   bool rename_failure = false, flip_on_flush = false, short_write = false;
   unsigned mutations = 0, fail_at = 0;
@@ -100,6 +116,8 @@ struct File {
   int available() const { return static_cast<int>(size() - offset); }
   int read(uint8_t* out, size_t count) {
     if (name == fs->read_failure) return -1;
+    if (name == PRIMARY && fs->fail_on_read && fs->primary_reads == fs->fail_on_read &&
+        offset == fs->fail_at_offset) return -1;
     const auto& bytes = fs->files.at(name);
     count = std::min(count, bytes.size() - offset);
     if (count) std::memcpy(out, bytes.data() + offset, count);
@@ -122,6 +140,7 @@ struct File {
 };
 File FakeFS::open(const char* name, const char* mode, bool) {
   if (name == open_failure) return {};
+  if (mode[0] == 'r' && std::string(name) == PRIMARY) ++primary_reads;
   if (mode[0] == 'w' || (mode[0] == 'a' && !exists(name))) {
     files[name].clear();
     afterMutation();
@@ -152,6 +171,7 @@ struct DataStoreHost {
 struct DataStore {
   FakeFS* _fs;
   FakeFS* _fsExtra = nullptr;
+  bool _channels_ready = true;
   FakeFS* _getContactsChannelsFS() const { return _fsExtra ? _fsExtra : _fs; }
   File openRead(FILESYSTEM* fs, const char* filename);
   void loadChannels(DataStoreHost* host);
@@ -192,6 +212,73 @@ int main() {
   const auto old = serialize(slots(4, 4));
   const auto older = serialize(slots(4, 2));
 
+  // A complete load is one pass. Never publish the prefix of an interrupted
+  // read; a backup may be displayed, but not committed over an unseen primary.
+  const auto forty = serialize(slots(40, 2));
+  const auto previous = serialize(slots(40, 1));
+  auto edit = slots(40, 3);
+  for (unsigned slot = 0; slot < 40; ++slot) {
+    for (unsigned field : {0, 4, 36}) {
+      FakeFS fs;
+      fs.files[PRIMARY] = forty;
+      fs.files[BACKUP] = previous;
+      fs.fail_on_read = 2;
+      fs.fail_at_offset = slot * 68 + field;
+      CHECK(load(DataStore{&fs}) == forty);
+      CHECK(fs.primary_reads == 1);
+    }
+    for (bool backup : {false, true}) {
+      FakeFS fs;
+      fs.files[PRIMARY] = forty;
+      if (backup) fs.files[BACKUP] = previous;
+      fs.fail_on_read = 1;
+      fs.fail_at_offset = slot * 68;
+      DataStore store{&fs};
+      DataStoreHost host;
+      const auto original = fs.files;
+      store.loadChannels(&host);
+      CHECK(serialize(host) == (backup ? previous : Bytes{}));
+      fs.fail_on_read = 0;
+      CHECK(!store.saveChannels(&edit));
+      CHECK(fs.files == original);
+      DataStoreHost retried;
+      store.loadChannels(&retried);
+      CHECK(serialize(retried) == forty);
+      CHECK(store.saveChannels(&edit));
+      CHECK(fs.files.at(BACKUP) == forty);
+    }
+  }
+  {
+    FakeFS fs;
+    fs.files[PRIMARY] = serialize(slots(41, 2));
+    const auto original = fs.files;
+    DataStore store{&fs};
+    DataStoreHost host;
+    store.loadChannels(&host);
+    CHECK(serialize(host) == forty);
+    CHECK(!store.saveChannels(&edit));
+    CHECK(fs.files == original);
+  }
+  {
+    FakeFS fs;
+    fs.files[PRIMARY] = forty;
+    fs.open_failure = PRIMARY;
+    DataStore store{&fs};
+    DataStoreHost host;
+    store.loadChannels(&host);
+    fs.open_failure.clear();
+    CHECK(host.channels.empty() && !store.saveChannels(&edit));
+    CHECK(fs.files.at(PRIMARY) == forty);
+  }
+  {
+    FakeFS fs;
+    fs.files[PRIMARY] = forty;
+    DataStore store{&fs};
+    auto refusing = slots(1, 5); // host rejects the first index
+    store.loadChannels(&refusing);
+    CHECK(!store.saveChannels(&edit));
+    CHECK(fs.files.at(PRIMARY) == forty);
+  }
   // Legacy files remain readable, but a 0/1/3/4-record temporary generation
   // never beats a committed copy without a durable completion marker.
   for (unsigned n : {0, 1, 3, 4}) {
@@ -279,6 +366,52 @@ int main() {
       }
     }
   }
+  for (bool readable : {true, false}) {
+    // Contacts use the same two-rename publication window. Even a committed
+    // empty book is authoritative and must not revive an older set of contacts.
+    FakeFS primary;
+    primary.files["/contacts3"] = Bytes(152);
+    primary.files["/contacts3"][64] = ADV_TYPE_CHAT;
+    FakeFS extra;
+    extra.files["/contacts3.bak"] = {};
+    extra.files["/contacts3.tmp"] = primary.files["/contacts3"];
+    if (!readable) extra.open_failure = "/contacts3.bak";
+    const auto original = extra.files;
+    DataStore store{&primary, &extra};
+    store.migrateToSecondaryFS();
+    CHECK(extra.files == original && primary.exists("/contacts3"));
+    extra.open_failure.clear();
+    CHECK(chooseContactCandidate(&extra, "/contacts3", "/contacts3.tmp", "/contacts3.bak")
+          == mesh::storage::RecoveryCandidate::BACKUP);
+  }
+  for (bool readable : {true, false}) {
+    // Migration runs before load. Never cover a committed ExtraFS backup
+    // with a stale InternalFS conflict, even on a transient read error.
+    FakeFS primary;
+    primary.files[PRIMARY] = older;
+    FakeFS extra;
+    extra.files[BACKUP] = old;
+    extra.files[STAGE] = next;
+    if (!readable) extra.read_failure = BACKUP;
+    const auto original = extra.files;
+    DataStore store{&primary, &extra};
+    store.migrateToSecondaryFS();
+    CHECK(extra.files == original);
+    CHECK(primary.files.at(PRIMARY) == older);
+    extra.read_failure.clear();
+    CHECK(load(store) == old);
+  }
+  {
+    // A proven invalid backup is not a reason to strand a valid primary.
+    FakeFS primary;
+    primary.files[PRIMARY] = old;
+    FakeFS extra;
+    extra.files[BACKUP] = {0};
+    DataStore store{&primary, &extra};
+    store.migrateToSecondaryFS();
+    CHECK(!primary.exists(PRIMARY));
+    CHECK(load(store) == old);
+  }
   {
     // The cross-filesystem migration uses the same staging convention.
     FakeFS primary;
@@ -305,7 +438,38 @@ int main() {
 '''
 
 
+def run_littlefs(tmp, compiler, code):
+    core = Path(os.environ.get("PLATFORMIO_CORE_DIR", Path.home() / ".platformio"))
+    packages = Path(os.environ.get("PLATFORMIO_PACKAGES_DIR", core / "packages"))
+    library = packages / "framework-arduinoadafruitnrf52/libraries/Adafruit_LittleFS/src/littlefs"
+    if not (library / "lfs.c").is_file():
+        raise SystemExit(f"Installed Adafruit nRF52 littlefs source required: {library}")
+    # Reuse the actual store and the same host/serialization fixture. Only
+    # replace the map filesystem with the adapter backed by real littlefs.
+    (tmp / "channel_fixtures.h").write_text(
+        HARNESS[:HARNESS.index("struct PowerCut")], encoding="utf-8")
+    (tmp / "channel_store.inc").write_text(
+        "#define FILESYSTEM RamFS\n"
+        + HARNESS[HARNESS.index("struct ChannelDetails {"):].replace("FakeFS", "RamFS")
+        + code + TESTS[:TESTS.index("int main()")], encoding="utf-8")
+    objects = []
+    for stem in ("lfs", "lfs_util"):
+        obj = tmp / (stem + ".o")
+        subprocess.run(["gcc", "-std=c99", "-O2", "-c", str(library / (stem + ".c")),
+                        "-o", str(obj)], check=True, timeout=60)
+        objects.append(str(obj))
+    binary = tmp / "channels-lfs"
+    subprocess.run([compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-pedantic", "-DNRF52_PLATFORM", "-I", str(tmp), "-I", str(ROOT / "src"),
+                    "-isystem", str(library), str(ROOT / "tools/channel_persistence_littlefs.cpp"),
+                    *objects, "-o", str(binary)], check=True, timeout=60)
+    subprocess.run([str(binary)], check=True, timeout=60)
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--littlefs", action="store_true", help="also run LittleFS 1.7 on RAM disks")
+    args = parser.parse_args()
     compiler = shutil.which("g++")
     if not compiler:
         raise SystemExit("g++ required for channel persistence test")
@@ -323,6 +487,8 @@ def main():
                             "-pedantic", "-I", str(ROOT / "src"), *flags, *old_flags,
                             str(source), "-o", str(binary)], check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=30)
+        if args.littlefs:
+            run_littlefs(tmp, compiler, code)
 
 
 if __name__ == "__main__":

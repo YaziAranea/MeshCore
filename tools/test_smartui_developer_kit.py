@@ -60,8 +60,8 @@ class DeveloperKitTests(unittest.TestCase):
             self.assertNotIn("base_source_commit", manifest)
             self.assertEqual(path.name, kit.ZIP_NAME)
             readme = archive.read("README.md").decode("utf-8")
-            self.assertIn("SmartUI 0.24", readme)
-            self.assertIn("USB Helper 2.9", readme)
+            self.assertIn("SmartUI 0.25", readme)
+            self.assertIn("USB Helper 2.10", readme)
             self.assertIn("[Дерево команд и макросы](docs/HELPER_CONSOLE_RU.md)", readme)
             self.assertIn("[Справочник команд](docs/CONSOLE_COMMANDS_RU.md)", readme)
             self.assertIn("[Команды по платам](docs/CLI_BOARD_MATRIX_RU.md)", readme)
@@ -98,8 +98,8 @@ class DeveloperKitTests(unittest.TestCase):
             self.assertEqual(manifest["helper_source_commit"], COMMIT)
             self.assertEqual(manifest["documentation_source_commit"], COMMIT)
             self.assertEqual(manifest["firmware_source_commit"], firmware)
-            self.assertEqual(manifest["helper_version"], "2.9")
-            self.assertEqual(manifest["firmware_version"], "0.24")
+            self.assertEqual(manifest["helper_version"], "2.10")
+            self.assertEqual(manifest["firmware_version"], "0.25")
             self.assertEqual(archive.read("docs/HELPER_CONSOLE_RU.md"),
                              (self.source / "docs/HELPER_CONSOLE_RU.md").read_bytes())
 
@@ -111,9 +111,9 @@ class DeveloperKitTests(unittest.TestCase):
         self.assertFalse((self.root / "invalid-firmware").exists())
 
     def test_current_release_and_optional_development_names(self):
-        self.assertEqual(kit.VERSION, "0.24")
-        self.assertEqual(kit.ZIP_NAME, "SmartUI_Developer_Kit_0.24.zip")
-        self.assertEqual(kit.DEVELOPMENT_ZIP_NAME, "SmartUI_Developer_Kit_0.24-development.zip")
+        self.assertEqual(kit.VERSION, "0.25")
+        self.assertEqual(kit.ZIP_NAME, "SmartUI_Developer_Kit_0.25.zip")
+        self.assertEqual(kit.DEVELOPMENT_ZIP_NAME, "SmartUI_Developer_Kit_0.25-development.zip")
 
     def test_local_secrets_caches_and_unlisted_files_are_excluded(self):
         for name in ("tools/smartui-cli/.env", "tools/smartui-cli/node_modules/test.js",
@@ -168,7 +168,7 @@ class DeveloperKitTests(unittest.TestCase):
             readme = archive.read("README.md").decode("utf-8")
             self.assertIn("LOCAL DEVELOPMENT", readme)
             self.assertIn("NOT the exact commit", readme)
-            self.assertIn("USB Helper 2.9", readme)
+            self.assertIn("USB Helper 2.10", readme)
             for entry in manifest["files"]:
                 raw = archive.read(entry["name"])
                 self.assertEqual((entry["bytes"], entry["sha256"]), (len(raw), hashlib.sha256(raw).hexdigest()))
@@ -234,7 +234,9 @@ class DeveloperKitTests(unittest.TestCase):
 
     def test_release_contains_20_assets_and_kit_in_manifest_and_all_boards_zip(self):
         # Synthetic images only: hardware/image validators have their own tests.
-        marker = b"SmartUI-source:" + COMMIT[:8].encode() + b"\0"
+        marker = (b"SmartUI-source:" + COMMIT[:8].encode() + b"\0"
+                  b'RadioLib Info\nVersion:  "7.8.1.0"\r\nPlatform: "test"\r\n'
+                  + release.build_clock(1700000000) + b"\0")
         files = []
         for name in release.FIRMWARE_NAMES:
             path = self.root / name
@@ -243,12 +245,17 @@ class DeveloperKitTests(unittest.TestCase):
             files.append((path, name))
         notes = self.root / release.NOTES_NAME
         notes.write_text(f"SmartUI {release.VERSION} test package\n", encoding="utf-8")
-        with patch.object(release, "validate_stage"):
+        with patch.object(release, "validate_stage"), \
+             patch.object(release, "source_epoch", return_value=1700000000), \
+             patch.dict(release.os.environ, {"GITHUB_ACTIONS": "false"}):
             result = release.package_release(self.root / "release", files, notes, COMMIT)
         output = Path(result["directory"])
         self.assertEqual(len(result["assets"]), 20)
         manifest = json.loads((output / release.MANIFEST_NAME).read_text(encoding="utf-8"))
         self.assertEqual(manifest["asset_count"], 20)
+        self.assertEqual(manifest["build"], release.build_evidence(COMMIT, 1700000000, {}))
+        self.assertEqual(manifest["channel"], "stable")
+        self.assertEqual(manifest["usb_helper"]["version"], "2.10")
         self.assertEqual(manifest["board_count"], 7)
         self.assertEqual(manifest["profile_count"], 8)
         self.assertEqual(manifest["meshcore_core_version"], "1.19.0")

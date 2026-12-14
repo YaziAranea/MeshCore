@@ -3,6 +3,15 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+// Heltec MeshNode-T114 schematics V2.0/V2.1: U6 is on VDD_3V3;
+// P1.05 is TX_GPS (U7 to P3), not an SX1262 power switch.
+// A custom target with a separate switch must keep GPS pins free.
+#if defined(SX126X_POWER_EN) && SX126X_POWER_EN >= 0
+static_assert(SX126X_POWER_EN != PIN_GPS_TX && SX126X_POWER_EN != PIN_GPS_RX &&
+              SX126X_POWER_EN != GPS_EN && SX126X_POWER_EN != GPS_RESET,
+              "T114 GPS pins cannot be used as SX126X_POWER_EN");
+#endif
+
 #ifdef NRF52_POWER_MANAGEMENT
 // Static configuration for power management
 // Values come from variant.h defines
@@ -17,7 +26,9 @@ void T114Board::initiateShutdown(uint8_t reason) {
   pinMode(GPS_EN, OUTPUT);
   digitalWrite(GPS_EN, LOW);
 #endif
+#if defined(SX126X_POWER_EN) && SX126X_POWER_EN >= 0
   digitalWrite(SX126X_POWER_EN, LOW);
+#endif
 
   bool enable_lpcomp = (reason == SHUTDOWN_REASON_LOW_VOLTAGE ||
                         reason == SHUTDOWN_REASON_BOOT_PROTECT);
@@ -48,12 +59,15 @@ void T114Board::begin() {
   digitalWrite(P_LORA_TX_LED, HIGH);
 #endif
 
+#if defined(SX126X_POWER_EN) && SX126X_POWER_EN >= 0
   pinMode(SX126X_POWER_EN, OUTPUT);
+#endif
 #ifdef NRF52_POWER_MANAGEMENT
-  // Boot voltage protection check (may not return if voltage too low)
-  // We need to call this after we configure SX126X_POWER_EN as output but before we pull high
+  // Check before enabling any optional external supply.
   checkBootVoltage(&power_config);
 #endif
+#if defined(SX126X_POWER_EN) && SX126X_POWER_EN >= 0
   digitalWrite(SX126X_POWER_EN, HIGH);
-  delay(10); // give sx1262 some time to power up
+#endif
+  delay(10); // preserve the board's radio startup delay
 }

@@ -46,6 +46,17 @@ try:
             break
     if dirty:
         sha += "+dirty"
+    else:
+        # RadioLib embeds the C clock in the final image. Pin it for all
+        # compiler subprocesses, including library builds, before cloning env.
+        # Do not accept an inherited timestamp as the source of release time.
+        epoch = subprocess.check_output(
+            ["git", "show", "-s", "--format=%ct", "HEAD"],
+            cwd=root, text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        if not epoch.isdecimal() or int(epoch) <= 0:
+            raise ValueError("invalid source date")
+        env["ENV"]["SOURCE_DATE_EPOCH"] = epoch
 except (OSError, subprocess.CalledProcessError, ValueError):
     sha = "unknown"
 env.Append(CPPDEFINES=[("SMARTUI_BUILD_SHA", '\\"' + sha + '\\"')])

@@ -29,6 +29,8 @@ public:
   void applyGuardReference(SensorManager& sensors) const;
   static void onClockSetManually(SensorManager& sensors);
   bool setGpsPeriod(SensorManager& sensors, uint32_t seconds);
-  bool apply(SensorManager& sensors) const;
+  // Companion settings may be reapplied after an unrelated storage rollback.
+  // Keep a matching receiver session; other clients retain full initialization.
+  bool apply(SensorManager& sensors, bool preserve_session = false) const;
   bool handleCommand(const char* command, SensorManager& sensors, char* reply);
 };

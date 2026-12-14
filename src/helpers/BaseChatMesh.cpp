@@ -75,6 +75,34 @@ void BaseChatMesh::bootstrapRTCfromContacts() {
   }
 }
 
+void BaseChatMesh::resetContactIdentityState() {
+  for (int i = 0; i < getTotalContactSlots(); ++i) {
+    ContactInfo& c = contacts[i];
+    if (c.type == ADV_TYPE_NONE) {
+      c = ContactInfo{}; // discard temporary entries, not promoted contacts
+    } else {
+      // Same transient state as addContact(), without reloading the file.
+      c.shared_secret_valid = false;
+      c.remote_cli_timestamp = 0;
+    }
+  }
+}
+
+// Selection must not delete a blob or notify an app: an explicit Companion
+// addition may still fail to persist the replacement.
+ContactInfo* BaseChatMesh::oldestReplaceableContact() {
+  if (!shouldOverwriteWhenFull()) return nullptr;
+  ContactInfo* oldest = nullptr;
+  uint32_t oldest_lastmod = UINT32_MAX;
+  for (int i = MAX_ANON_CONTACTS; i < getTotalContactSlots(); ++i) {
+    if ((contacts[i].flags & 0x01) == 0 && contacts[i].lastmod < oldest_lastmod) {
+      oldest_lastmod = contacts[i].lastmod;
+      oldest = &contacts[i];
+    }
+  }
+  return oldest;
+}
+
 ContactInfo* BaseChatMesh::allocateContactSlot(bool transient_only) {
   int oldest_idx = -1;
   uint32_t oldest_lastmod = 0xFFFFFFFF;
@@ -93,19 +121,9 @@ ContactInfo* BaseChatMesh::allocateContactSlot(bool transient_only) {
   } else {
     if (num_contacts < MAX_ANON_CONTACTS+MAX_CONTACTS) {
       return &contacts[num_contacts++];
-    } else if (shouldOverwriteWhenFull()) {
-      // Find oldest non-favourite contact by oldest lastmod timestamp
-      for (int i = MAX_ANON_CONTACTS; i < num_contacts; i++) {
-        bool is_favourite = (contacts[i].flags & 0x01) != 0;
-        if (!is_favourite && contacts[i].lastmod < oldest_lastmod) {
-          oldest_lastmod = contacts[i].lastmod;
-          oldest_idx = i;
-        }
-      }
-      if (oldest_idx >= 0) {
-        onContactOverwrite(contacts[oldest_idx].id.pub_key);
-        return &contacts[oldest_idx];
-      }
+    } else if (ContactInfo* oldest = oldestReplaceableContact()) {
+      onContactOverwrite(oldest->id.pub_key);
+      return oldest;
     }
   }
   return NULL; // no space, no overwrite or all contacts are all favourites
@@ -254,6 +272,7 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
     } else if (flags == TXT_TYPE_PLAIN) {
       from.lastmod = getRTCClock()->getCurrentTime(); // update last heard time
       onMessageRecv(from, packet, sender_timestamp, (const char *) &data[5]);  // let UI know
+      if (!acceptedIncomingText()) return;
 
       int text_len = strlen((char *)&data[5]);
       uint8_t ack_hash[6];    // calc truncated hash of the message timestamp + text + sender pub_key, to prove to sender that we got it
@@ -310,11 +329,10 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
       }
     } else if (flags == TXT_TYPE_SIGNED_PLAIN) {
       if (len < 9) return; // timestamp, flags and four-byte sender prefix
-      if (sender_timestamp > from.sync_since) {  // make sure 'sync_since' is up-to-date
-        from.sync_since = sender_timestamp;
-      }
       from.lastmod = getRTCClock()->getCurrentTime(); // update last heard time
       onSignedMessageRecv(from, packet, sender_timestamp, &data[5], (const char *) &data[9]);  // let UI know
+      if (!acceptedIncomingText()) return;
+      if (sender_timestamp > from.sync_since) from.sync_since = sender_timestamp;
 
       uint32_t ack_hash;    // calc truncated hash of the message timestamp + text + OUR pub_key, to prove to sender that we got it
       mesh::Utils::sha256((uint8_t *) &ack_hash, 4, data, 9 + strlen((char *)&data[9]), self_id.pub_key, PUB_KEY_SIZE);
@@ -929,7 +947,13 @@ bool BaseChatMesh::removeContact(ContactInfo& contact) {
   }
   if (idx >= num_contacts) return false;   // not found
 
-  // remove from contacts array
+  if (idx < MAX_ANON_CONTACTS) {
+    // Reserved temporary slots are not part of the packed contact list.
+    // Shifting through them would hide the first real contact from sync.
+    memset(&contacts[idx], 0, sizeof(contacts[idx]));
+    return true;
+  }
+  onContactRemoved(idx);
   num_contacts--;
   while (idx < num_contacts) {
     contacts[idx] = contacts[idx + 1];

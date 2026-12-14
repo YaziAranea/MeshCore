@@ -87,7 +87,11 @@ void ArduinoSerialInterface::noteAcceptedFrame(const uint8_t* frame, size_t len)
 
 void ArduinoSerialInterface::pumpTx() {
   serviceSessionState();
-  if (!sessionActive() || _tx_queue_len == 0) return;
+  if (_tx_queue_len == 0) return;
+  if (!sessionActive()) {
+    if (_link_state_probe) clearSession();  // DTR fell during this poll.
+    return;
+  }
 
   TxFrame& frame = _tx_queue[0];
   const uint16_t remaining = frame.len - frame.offset;
@@ -188,6 +192,7 @@ size_t ArduinoSerialInterface::writeFrame(const uint8_t src[], size_t len) {
     return 0;
   }
 
+  const uint32_t generation = _session_generation;
   TxFrame& frame = _tx_queue[_tx_queue_len++];
   frame.len = static_cast<uint16_t>(len + 3);
   frame.offset = 0;
@@ -196,7 +201,9 @@ size_t ArduinoSerialInterface::writeFrame(const uint8_t src[], size_t len) {
   frame.buf[2] = (len >> 8) & 0xFF;
   memcpy(&frame.buf[3], src, len);
   pumpTx();
-  return len;
+  // A hard disconnect inside pumpTx discards even the just-enqueued
+  // frame. An intact queue with no space in the driver still owns it.
+  return generation == _session_generation ? len : 0;
 #else
 
   uint8_t hdr[3];

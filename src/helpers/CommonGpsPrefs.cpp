@@ -42,14 +42,20 @@ void CommonGpsPrefs::onClockSetManually(SensorManager& sensors) {
 #endif
 }
 
-bool CommonGpsPrefs::apply(SensorManager& sensors) const {
+bool CommonGpsPrefs::apply(SensorManager& sensors, bool preserve_session) const {
   LocationProvider* location = sensors.getLocationProvider();
   if (location == nullptr) return false;
   applyGuardReference(sensors);
   uint32_t first_fix;
   if (getFirstFixTimeout(first_fix)) location->setFirstFixTimeout(first_fix);
-  location->setGpsPeriod(getGpsPeriod());
-  location->setGpsOn(isGpsEnabled());
+  const uint32_t period = getGpsPeriod();
+  const bool enabled = isGpsEnabled();
+  // Reapplying setGpsOn(true) resets both freshness and UTC qualification.
+  // Also leave a duty-cycled receiver asleep until its scheduled wake.
+  if (preserve_session && location->isGpsOn() == enabled && location->getGpsPeriod() == period)
+    return true;
+  location->setGpsPeriod(period);
+  location->setGpsOn(enabled);
   return true;
 }
 
@@ -135,11 +141,11 @@ bool CommonGpsPrefs::handleCommand(const char* command, SensorManager& sensors, 
       char pos[40];
       snprintf(pos, sizeof(pos), "%.6f, %.6f", latitude / 1e6, longitude / 1e6);
       if (location->isValid()) {
-        snprintf(reply, 160, "> Fix (%d sat): %s", location->satellitesCount(), pos);
+        snprintf(reply, 160, "> Fix (%ld sat): %s", location->satellitesCount(), pos);
       } else {
         char age[12];
         formatDuration(age, sizeof(age), location->getLastFixAge());
-        snprintf(reply, 160, "> Fix %s ago (%d sat)%s%s: %s", age, location->satellitesCount(),acq[0] ? ", " : "", acq, pos);
+        snprintf(reply, 160, "> Fix %s ago (%ld sat)%s%s: %s", age, location->satellitesCount(),acq[0] ? ", " : "", acq, pos);
       }
     }
     return true;

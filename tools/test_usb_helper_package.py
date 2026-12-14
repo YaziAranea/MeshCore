@@ -41,8 +41,8 @@ class HelperPackageTests(unittest.TestCase):
         # definitions/favorites. Transport code and session logs do not persist.
         for name in ("core.js", "api.js", "app.js", "dashboard.js", "console_runner.js"):
             self.assertNotIn("localStorage", (helper.SOURCE / name).read_text(encoding="utf-8"), name)
-        self.assertIn("Помощник 2.9", html)
-        self.assertIn("Помощник 2.9 · MeshCore", html)
+        self.assertIn("Помощник 2.10", html)
+        self.assertIn("Помощник 2.10 · MeshCore", html)
         self.assertIn("SmartUiPresets", html)
         self.assertIn('id="preset-city"', html)
         self.assertIn('id="advert-interval"', html)
@@ -50,8 +50,8 @@ class HelperPackageTests(unittest.TestCase):
         self.assertIn('id="info-firmware"', html)
         self.assertIn('id="info-board"', html)
         self.assertIn("120 секунд", html)
-        self.assertEqual(helper.HTML_NAME, "SmartUI_USB_Helper_2.9.html")
-        self.assertEqual(helper.ZIP_NAME, "SmartUI_USB_Helper_2.9.zip")
+        self.assertEqual(helper.HTML_NAME, "SmartUI_USB_Helper_2.10.html")
+        self.assertEqual(helper.ZIP_NAME, "SmartUI_USB_Helper_2.10.zip")
         self.assertIn("class CliClient", html)
         self.assertIn('id="helper-mode"', html)
         self.assertNotIn('id="api-inbox"', html)
@@ -79,7 +79,7 @@ class HelperPackageTests(unittest.TestCase):
                     "docs/SMARTUI_CLI_RU.md", "docs/REMOTE_CLI_RU.md", "tools/smartui-cli/README.md",
                     "docs/SUPPORTED_BOARDS_RU.md", "docs/MIGRATION_1.18_RU.md", "docs/MIGRATION_1.19_RU.md",
                     "docs/CONTACT_STORAGE_RU.md",
-                    "docs/FLASHING_RU.md", "RELEASE_NOTES_SmartUI_0.24_RU.md", "RELEASE_NOTES_SmartUI_0.23_RU.md",
+                    "docs/FLASHING_RU.md", "RELEASE_NOTES_SmartUI_0.25_RU.md", "RELEASE_NOTES_SmartUI_0.24_RU.md", "RELEASE_NOTES_SmartUI_0.23_RU.md",
                     "RELEASE_NOTES_SmartUI_0.22_RU.md",
                     "RELEASE_NOTES_SmartUI_0.21_RU.md",
                     "RELEASE_NOTES_SmartUI_0.20_RU.md",
@@ -109,7 +109,7 @@ class HelperPackageTests(unittest.TestCase):
                 for name in ("docs/CONSOLE_COMMANDS_RU.md", "docs/SMARTUI_CLI_RU.md", "docs/REMOTE_CLI_RU.md", "docs/CLI_BOARD_MATRIX_RU.md",
                              "docs/EXTERNAL_BUZZER_RU.md",
                              "docs/SUPPORTED_BOARDS_RU.md", "docs/MIGRATION_1.18_RU.md", "docs/MIGRATION_1.19_RU.md",
-                             "docs/FLASHING_RU.md", "RELEASE_NOTES_SmartUI_0.24_RU.md", "RELEASE_NOTES_SmartUI_0.23_RU.md",
+                             "docs/FLASHING_RU.md", "RELEASE_NOTES_SmartUI_0.25_RU.md", "RELEASE_NOTES_SmartUI_0.24_RU.md", "RELEASE_NOTES_SmartUI_0.23_RU.md",
                              "RELEASE_NOTES_SmartUI_0.22_RU.md",
                              "RELEASE_NOTES_SmartUI_0.21_RU.md",
                              "RELEASE_NOTES_SmartUI_0.20_RU.md",

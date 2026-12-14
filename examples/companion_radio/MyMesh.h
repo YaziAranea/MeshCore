@@ -38,6 +38,7 @@
 #include <helpers/DeferredSavePolicy.h>
 #include <helpers/DeferredSaveResponseGate.h>
 #include <helpers/OfflineQueueSync.h>
+#include <helpers/CompanionResponse.h>
 #include <helpers/PrefsTransaction.h>
 #include <helpers/PeriodicAgcPolicy.h>
 #if __has_include(<helpers/BoardLedControl.h>)
@@ -125,7 +126,7 @@ struct AdvertPath {
 struct NetworkStatusEntry {
   uint8_t pubkey_prefix[7];
   char name[32];
-  uint32_t recv_timestamp;
+  uint32_t heard_uptime_s;  // RAM-only. Never compared against wall time.
   int8_t snr_q4;
   int8_t rssi;
   uint8_t type;
@@ -143,6 +144,7 @@ struct NetworkStatusEntry {
 
 struct RecentChatEntry {
   uint32_t recv_timestamp;
+  uint32_t revision;  // RAM-only arrival identity, independent of RTC and channel slot.
   uint8_t path_len;
   uint8_t flags;
   int8_t snr_q4;
@@ -254,6 +256,8 @@ public:
   // retain these immutable identifiers while the picker is open.
   bool sendQuickReplyToChannelId(uint8_t channel_idx, const char* text);
   bool sendQuickReplyToContactPubKey(const uint8_t pub_key[PUB_KEY_SIZE], const char* text);
+  enum class QuickReplyStatus : uint8_t { Idle, Sent, Failed, Delivered };
+  QuickReplyStatus takeQuickReplyStatus(const char* queued_text);
   // Compatibility wrappers for older UI implementations that still use list ordinals.
   bool sendQuickReplyToChannel(uint16_t list_idx, const char* text);
   bool sendQuickReplyToContact(uint16_t list_idx, const char* text);
@@ -261,7 +265,8 @@ public:
 
   int  getRecentlyHeard(AdvertPath dest[], int max_num);
   int  getRecentNetworkStatus(NetworkStatusEntry dest[], int max_num,
-                              uint32_t max_age_secs = NETWORK_STATUS_MAX_AGE_SECS);
+                              uint32_t max_age_secs = NETWORK_STATUS_MAX_AGE_SECS,
+                              uint8_t excluded_flags = 0);
   int  getRecentChannelMessages(RecentChatEntry dest[], int max_num);
   int  getRecentChannelMessagesForChannel(RecentChatEntry dest[], int max_num,
                                           const uint8_t secret[PUB_KEY_SIZE]);
@@ -287,17 +292,22 @@ protected:
 
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
   void logTx(mesh::Packet* packet, int len) override;
+  void logTxFail(mesh::Packet* packet, int len) override;
   bool isAutoAddEnabled() const override;
   bool shouldAutoAddContactType(uint8_t type) const override;
   bool shouldOverwriteWhenFull() const override;
   uint8_t getAutoAddMaxHops() const override;
   void onContactsFull() override;
   void onContactOverwrite(const uint8_t* pub_key) override;
+  void onContactRemoved(int idx) override {
+    if (_iter_started) _iter.onRemoved(idx);
+  }
   bool onContactPathRecv(ContactInfo& from, uint8_t* in_path, uint8_t in_path_len, uint8_t* out_path, uint8_t out_path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) override;
   void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onContactPathUpdated(const ContactInfo &contact) override;
   ContactInfo* processAck(const uint8_t *data) override;
-  void queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packet *pkt, uint32_t sender_timestamp,
+  bool acceptedIncomingText() const override { return incoming_text_accepted; }
+  bool queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packet *pkt, uint32_t sender_timestamp,
                     const uint8_t *extra, int extra_len, const char *text);
 
   void onMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t sender_timestamp,
@@ -327,15 +337,24 @@ protected:
 
   // DataStoreHost methods
   bool onContactLoaded(const ContactInfo& contact) override { return addContact(contact); }
-  bool getContactForSave(uint32_t idx, ContactInfo& contact) override { return getContactByIdx(idx, contact); }
+  bool getContactForSave(uint32_t idx, ContactInfo& contact) override;
   bool onChannelLoaded(uint8_t channel_idx, const ChannelDetails& ch) override { return setChannel(channel_idx, ch); }
   bool getChannelForSave(uint8_t channel_idx, ChannelDetails& ch) override { return getChannel(channel_idx, ch); }
 
   void clearPendingReqs() {
-    pending_login = pending_status = pending_telemetry = pending_discovery = pending_req = 0;
+    pending_login = 0;
+    pending_status.clear();
+    pending_telemetry.clear();
+    pending_discovery.clear();
+    pending_req.clear();
   }
 
 public:
+  bool takeInboxOverflow() {
+    const bool missed = inbox_overflow;
+    inbox_overflow = false;
+    return missed;
+  }
   bool savePrefs() override {
     _prefs.node_lat = isPhoneGpsEnabled() ? 0.0 : sensors.node_lat;
     _prefs.node_lon = isPhoneGpsEnabled() ? 0.0 : sensors.node_lon;
@@ -395,12 +414,12 @@ public:
 
 #if ENV_INCLUDE_GPS == 1
   void applyGpsPrefs() {
-    if (sensors.getSettingByKey("gps_interval") != nullptr) {
-      char interval[11];
-      snprintf(interval, sizeof(interval), "%lu", (unsigned long)_prefs.gps_interval);
-      sensors.setSettingValue("gps_interval", interval);
-    }
-    _prefs.getGpsPrefs()->apply(sensors);
+    // gps_interval is a write-only manager option, not an enumerated sensor.
+    // Managers without interval support return false without changing state.
+    char interval[11];
+    snprintf(interval, sizeof(interval), "%lu", (unsigned long)_prefs.gps_interval);
+    sensors.setSettingValue("gps_interval", interval);
+    _prefs.getGpsPrefs()->apply(sensors, /*preserve_session=*/true);
     // SmartUI phone GPS source: the receiver stays off whatever gps_enabled says.
     if (_prefs.gps_source != GPS_SOURCE_HW) sensors.setSettingValue("gps", "0");
   }
@@ -419,11 +438,13 @@ private:
   void writeOKFrame();
   void writeErrFrame(uint8_t err_code);
   void writeDisabledFrame();
-  void writeContactRespFrame(uint8_t code, const ContactInfo &contact);
+  bool writeContactRespFrame(uint8_t code, const ContactInfo &contact);
+  void tryStartContactSync();
   bool updateContactFromFrame(ContactInfo &contact, uint32_t& last_mod, const uint8_t *frame, size_t len);
   bool addToOfflineQueue(const uint8_t frame[], int len,
                          uint32_t ui_generation = 0,
-                         uint8_t ui_flags = UI_MSG_FLAG_NONE);
+                         uint8_t ui_flags = UI_MSG_FLAG_NONE,
+                         uint32_t room_sync_before = UINT32_MAX);
   int peekOfflineQueue(uint8_t frame[], uint32_t& ui_generation,
                        uint8_t& ui_flags) const;
   void commitOfflineQueue();
@@ -440,6 +461,9 @@ private:
   void checkSerialInterface();
   bool isValidClientRepeatFreq(uint32_t f) const;
   uint8_t getRouteStatusFlags(uint8_t path_len) const;
+  uint32_t networkStatusSeconds();
+  void noteNetworkSample(const uint8_t* key, const char* name, uint8_t type,
+                         uint8_t path_len, uint8_t flags);
   void noteNetworkStatus(const ContactInfo& contact, uint8_t path_len);
   void noteTrafficStatus(const char* name, uint8_t slot, uint8_t path_len, uint8_t flags);
   void noteChannelChat(const char* channel_name, mesh::Packet* pkt, const char* text,
@@ -457,18 +481,20 @@ private:
   DataStore* _store;
   NodePrefs _prefs;
   uint32_t pending_login;
-  uint32_t pending_status;
-  uint32_t pending_telemetry, pending_discovery;   // pending _TELEMETRY_REQ
-  uint32_t pending_req;   // pending _BINARY_REQ
+  mesh::companion::PendingResponse<PUB_KEY_SIZE> pending_status, pending_telemetry;
+  mesh::companion::PendingResponse<PUB_KEY_SIZE> pending_discovery, pending_req;
   BaseSerialInterface *_serial;
   AbstractUITask* _ui;
   MeshEventListener* _listener = nullptr;
 
   ContactsIterator _iter;
   uint32_t _iter_filter_since;
+  uint32_t _iter_start_time;
+  uint32_t _iter_remaining;
   uint32_t _most_recent_lastmod;
   uint32_t _active_ble_pin;
   bool _iter_started;
+  bool _iter_start_pending = false;
   bool _cli_rescue;
   bool send_unscoped;   // force un-scoped flood (instead of using send_scope)
   char cli_command[80];
@@ -501,25 +527,47 @@ private:
   struct Frame {
     uint8_t len;
     uint8_t buf[MAX_FRAME_SIZE];
-    uint32_t ui_generation;
     uint8_t ui_flags;
+    uint32_t ui_generation;
+    // Reuse alignment padding; UINT32_MAX means this is not a room post.
+    uint32_t room_sync_before;
 
     bool isChannelMsg() const;
     bool isDisplayableDirectMsg() const;
   };
+  static_assert(sizeof(Frame) <= MAX_FRAME_SIZE + 12, "inbox RAM budget");
+  bool incoming_text_accepted = false;
+  bool inbox_overflow = false;
   int offline_queue_len;
   Frame offline_queue[OFFLINE_QUEUE_SIZE];
 
   struct AckTableEntry {
-    unsigned long msg_sent;
+    enum State : uint8_t { Free, Queued, Waiting, Confirmed };
+    mesh::Packet* packet;  // held by the dispatcher, cleared before pool release
+    uint32_t msg_sent;
     uint32_t ack;
+    uint32_t session;
+    uint32_t sent_at_or_trip;
     uint8_t recipient_pub_key[PUB_KEY_SIZE];
+    State state;
+    bool notify_app;
+    bool notify_ui;
   };
   #define EXPECTED_ACK_TABLE_SIZE 8
-  AckTableEntry expected_ack_table[EXPECTED_ACK_TABLE_SIZE]; // circular table
-  int next_ack_idx;
-
-  void recordExpectedAck(uint32_t expected_ack, const uint8_t recipient_pub_key[PUB_KEY_SIZE]);
+  AckTableEntry expected_ack_table[EXPECTED_ACK_TABLE_SIZE] = {};
+  int next_ack_idx = 0;
+  int findAckSlot();
+  mesh::Packet* submittedPacket(int queued_before);
+  void recordExpectedAck(int slot, uint32_t expected_ack,
+                         const uint8_t recipient_pub_key[PUB_KEY_SIZE], mesh::Packet* packet);
+  void finishOutbound(mesh::Packet* packet, bool success);
+  void serviceAckNotifications();
+  mesh::Packet* quick_packet = nullptr;
+  QuickReplyStatus quick_status = QuickReplyStatus::Idle;
+  bool quick_delivered = false;
+  uint8_t quick_channel_id = 0xff;
+  uint8_t quick_channel_key[PUB_KEY_SIZE] = {};
+  char quick_author[sizeof(_prefs.node_name)] = {};
 
   #define ADVERT_PATH_TABLE_SIZE   16
   AdvertPath advert_paths[ADVERT_PATH_TABLE_SIZE]; // circular table
@@ -532,7 +580,9 @@ private:
   LinkTestStatus link_test;
   int8_t last_rx_snr_q4;
   int8_t last_rx_rssi;
-  unsigned long last_rx_millis;
+  bool have_rx_sample = false;
+  uint32_t network_clock_ms = 0;
+  uint32_t network_clock_s = 0;
   int recent_chat_head;
   unsigned long channel_busy_ms;
   unsigned long channel_busy_sample_ms;

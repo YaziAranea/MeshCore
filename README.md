@@ -1,4 +1,4 @@
-# MeshCore SmartUI 0.23
+# MeshCore SmartUI 0.25
 
 Неофициальная Companion-прошивка MeshCore для LoRa-нод: читайте сообщения,
 отвечайте с экранной клавиатуры и меняйте настройки прямо на устройстве.
@@ -7,7 +7,7 @@
 > **Экранный интерфейс SmartUI — только на русском языке.** Английской
 > локализации меню нет. Headless-сборка не имеет экранного интерфейса.
 
-[Скачать SmartUI 0.23](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.23) · [Выбрать плату](#поддерживаемые-платы) · [Установка](docs/FLASHING_RU.md) · [USB Helper 2.9](docs/HELPER_SIMPLE_RU.md)
+[Скачать SmartUI 0.25](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.25) · [Выбрать плату](#поддерживаемые-платы) · [Установка](docs/FLASHING_RU.md) · [USB Helper 2.10](docs/HELPER_SIMPLE_RU.md)
 
 ## SmartUI на разных экранах
 
@@ -16,10 +16,10 @@
 
 [![Обзор программных симуляций SmartUI на T096 FEM, T114 и ProMicro RA62](docs/assets/ui/ui-overview-three-boards.png)](docs/assets/ui/ui-overview-three-boards.png)
 
-*Программные симуляции прежних выпусков; отдельные пункты меню в 0.23 отличаются.*
+*Программные симуляции прежних выпусков; отдельные пункты меню в 0.25 отличаются.*
 [Открыть в полном размере](docs/assets/ui/ui-overview-three-boards.png) · [Все экраны](docs/SCREENS_RU.md) · [Актуальное управление](docs/CONTROLS_RU.md)
 
-### Настройки на большом экране — USB Helper 2.9
+### Настройки на большом экране — USB Helper 2.10
 
 Подключите ноду по USB: помощник покажет доступные настройки и проверит результат
 записи. Экран на самой ноде не обязателен.
@@ -29,7 +29,7 @@
   <img src="docs/assets/showcase/readme-helper.png" alt="Helper 2.9: демонстрация настроек с имитацией USB-ноды SmartUI 0.22">
 </picture>
 
-*Снимок настоящего интерфейса Helper 2.9 в браузере, с имитацией USB-ноды
+*Снимок прежнего интерфейса Helper 2.9 в браузере, с имитацией USB-ноды
 SmartUI 0.22. Физическая плата не подключалась.*
 [Открыть инструкцию Helper](docs/HELPER_SIMPLE_RU.md)
 
@@ -42,7 +42,7 @@ HT-RA62 headless build is available. Documentation is primarily in Russian.
 
 - **Переписка на ноде:** чтение личных сообщений, готовые ответы, экранная
   клавиатура и выбор адресата в профилях с дисплеем.
-- **Настройка через USB:** Helper 2.9 управляет локальной нодой, включая headless;
+- **Настройка через USB:** Helper 2.10 управляет локальной нодой, включая headless;
   доступные настройки определяются возможностями профиля.
 - **Управление через LoRa:** Remote CLI принимает разрешённые команды только от
   контактов, которым вы выдали доступ на принимающей ноде.
@@ -53,18 +53,18 @@ HT-RA62 headless build is available. Documentation is primarily in Russian.
 
 В релизе восемь профилей: семь с дисплеем и один headless. Наличие файла
 и успешная сборка не означают физическое испытание каждой комплектации;
-[границы проверки 0.23](RELEASE_NOTES_SmartUI_0.23_RU.md).
+[границы проверки 0.25](RELEASE_NOTES_SmartUI_0.25_RU.md).
 
-| Плата | Дисплей | GPS в этой цели | Файлы SmartUI 0.23 |
+| Плата | Дисплей | GPS в этой цели | Файлы SmartUI 0.25 |
 |---|---|---|---|
-| Heltec T096 FEM ON | TFT 160×80 | Аппаратный | [UF2](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/T096_UI_0.23.uf2) |
-| Heltec T114 с дисплеем | ST7789 240×135 | Аппаратный | [UF2](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/T114_UI_0.23.uf2) |
-| ProMicro nRF52840 + Heltec RA62 | SSD1306 OLED 128×64 | Внешний UART, опционально | [UF2](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/ProMicro_RA62_UI_0.23.uf2) |
-| ProMicro / FakeTec V4 + HT-RA62 | Без дисплея | Внешний UART, опционально | [Headless UF2](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/ProMicro_FakeTec_RA62_Headless_UI_0.23.uf2) |
-| Heltec WiFi LoRa 32 V3 | SSD1306 OLED 128×64 | Нет | [update](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/Heltec_V3_UI_0.23-update.bin) / [merged](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/Heltec_V3_UI_0.23-merged.bin) BIN |
-| Heltec V4.3 OLED FEM ON | SSD1306 OLED 128×64 | Аппаратный | [update](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/Heltec_V4.3_UI_0.23-update.bin) / [merged](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/Heltec_V4.3_UI_0.23-merged.bin) BIN |
-| Heltec V4 R8 OLED FEM ON | SSD1306 OLED 128×64 | UART, при подключённом модуле | [update](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/Heltec_V4_R8_UI_0.23-update.bin) / [merged](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/Heltec_V4_R8_UI_0.23-merged.bin) BIN |
-| Heltec Wireless Paper | e-paper 250×122 | Нет | [update](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/Paper_UI_0.23-update.bin) / [merged](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.23/Paper_UI_0.23-merged.bin) BIN |
+| Heltec T096 FEM ON | TFT 160×80 | Аппаратный | [UF2](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/T096_UI_0.25.uf2) |
+| Heltec T114 с дисплеем | ST7789 240×135 | Аппаратный | [UF2](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/T114_UI_0.25.uf2) |
+| ProMicro nRF52840 + Heltec RA62 | SSD1306 OLED 128×64 | Внешний UART, опционально | [UF2](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/ProMicro_RA62_UI_0.25.uf2) |
+| ProMicro / FakeTec V4 + HT-RA62 | Без дисплея | Внешний UART, опционально | [Headless UF2](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/ProMicro_FakeTec_RA62_Headless_UI_0.25.uf2) |
+| Heltec WiFi LoRa 32 V3 | SSD1306 OLED 128×64 | Нет | [update](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/Heltec_V3_UI_0.25-update.bin) / [merged](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/Heltec_V3_UI_0.25-merged.bin) BIN |
+| Heltec V4.3 OLED FEM ON | SSD1306 OLED 128×64 | При наличии приёмника, изначально выключен | [update](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/Heltec_V4.3_UI_0.25-update.bin) / [merged](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/Heltec_V4.3_UI_0.25-merged.bin) BIN |
+| Heltec V4 R8 OLED FEM ON | SSD1306 OLED 128×64 | UART, при подключённом модуле | [update](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/Heltec_V4_R8_UI_0.25-update.bin) / [merged](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/Heltec_V4_R8_UI_0.25-merged.bin) BIN |
+| Heltec Wireless Paper | e-paper 250×122 | Нет | [update](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/Paper_UI_0.25-update.bin) / [merged](https://github.com/YaziAranea/MeshCore/releases/download/smartui-0.25/Paper_UI_0.25-merged.bin) BIN |
 
 **Перед прошивкой:** UF2 обновляется без Erase. На ESP32 `update.bin` предназначен
 для обновления совместимой установки; **`merged.bin` перезаписывает данные,
@@ -91,12 +91,12 @@ MeshCore предоставляет основу LoRa-сети и companion-пр
 
 ## Управление локальной и удалённой нодой
 
-**Helper 2.9:** [простое управление с автоприменением](docs/HELPER_SIMPLE_RU.md): подключите ноду и выберите настройку — результат сохраняется и проверяется автоматически. [Консоль и макросы](docs/HELPER_CONSOLE_RU.md) доступны в расширенном режиме. Helper остаётся версии 2.9 и управляет локальной нодой; для приёма удалённых команд нужна прошивка 0.22 или новее.
+**Helper 2.10:** [простое управление с автоприменением](docs/HELPER_SIMPLE_RU.md): подключите ноду и выберите настройку — результат сохраняется и проверяется автоматически. [Консоль и макросы](docs/HELPER_CONSOLE_RU.md) доступны в расширенном режиме. Новый Helper 2.10 управляет локальной нодой; для приёма удалённых команд нужна прошивка 0.22 или новее.
 
-[Что изменилось и какой файл выбрать](RELEASE_NOTES_SmartUI_0.23_RU.md) ·
-[Предыдущий 0.22](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.22).
+[Что изменилось и какой файл выбрать](RELEASE_NOTES_SmartUI_0.25_RU.md) ·
+[Предыдущий стабильный 0.23](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.23).
 
-Нода на SmartUI 0.23 принимает команды по LoRa от разрешённых контактов.
+Нода на SmartUI 0.25 принимает команды по LoRa от разрешённых контактов.
 Можно прочитать состояние, изменить доступные настройки или перезапустить
 свою удалённую ноду. Доступ включается отдельно на принимающей ноде флагом
 **Remote CLI** у контакта управляющей ноды. Нового общего пароля нет.
@@ -112,7 +112,7 @@ UF2 выполняется без `FLASH_ERASE`. [Технические реш�
 ## Нода без экрана
 
 Для **ProMicro / FakeTec V4 с HT-RA62** предусмотрен
-`ProMicro_FakeTec_RA62_Headless_UI_0.23.uf2`. Он не инициализирует дисплей,
+`ProMicro_FakeTec_RA62_Headless_UI_0.25.uf2`. Он не инициализирует дисплей,
 сохраняя настройки, уведомления и защиту аккумулятора. Требуется стандартная
 распайка; [состав оборудования и ограничения](docs/SUPPORTED_BOARDS_RU.md).
 
@@ -120,12 +120,12 @@ UF2 выполняется без `FLASH_ERASE`. [Технические реш�
 при запросе в MeshCore-приложении на телефоне. При обновлении сохраняется
 прежний PIN, в том числе после перехода с OLED на headless. Обычная перезагрузка
 код не меняет. Неизвестный PIN можно прочитать по USB без BLE-сопряжения:
-Helper 2.9 → «Подключить ноду» → «Расширенное» → «Подключение» → «Показать PIN».
+Helper 2.10 → «Подключить ноду» → «Расширенное» → «Подключение» → «Показать PIN».
 USB-протокол определяется автоматически; режим ноды при этом не меняется.
 Для перехода к телефону отдельно выберите Bluetooth и подтвердите смену.
 [Полный порядок подключения](docs/FLASHING_RU.md#первое-подключение-ble).
 
-**USB Helper 2.9** показывает состояние ноды, доступные настройки и результат
+**USB Helper 2.10** показывает состояние ноды, доступные настройки и результат
 записи. Настройки экрана скрываются по возможностям прошивки. BLE PIN читается
 отдельной кнопкой по USB: просмотр не меняет код и подключение.
 [Инструкция Helper](tools/usb-helper/README_RU.md).
@@ -153,7 +153,7 @@ USB-протокол определяется автоматически; реж
 - Одна общая мелодия важных уведомлений; на T096/T114/ProMicro серия ограничена двумя проигрываниями, повтор непрочитанного — через две минуты от начала предыдущей серии.
 - Ночной запрос тишины в 23:30 с отключением звука до 07:30.
 - Выбор шрифта и темы отдельными списками.
-- Аппаратный GPS на T096/T114/V4.3; на ProMicro — внешний UART/NMEA GPS, по умолчанию выключен. На GPS-странице ProMicro отсутствие данных UART отличается от поиска спутников. Wireless Paper и V3 остаются без GPS.
+- Аппаратный GPS на T096/T114. На V4.3 нужен подключённый приёмник; GPS без сохранённых настроек выключен. На ProMicro — внешний UART/NMEA GPS, по умолчанию выключен. На GPS-странице ProMicro отсутствие данных UART отличается от поиска спутников. Wireless Paper и V3 остаются без GPS.
 - Исправлен выход ProMicro из сна: первое нажатие будит OLED без обязательного Reset.
 - Калибровка измерения АКБ доступна на всех поддерживаемых платах.
 - Исправлены потерянные при PS17-переносе настройки зуммера, чтение ключей `prefs.json`, содержащих цифры, и полная синхронизация времени назад вместе с timestamp сообщений.
@@ -168,7 +168,7 @@ USB-протокол определяется автоматически; реж
 
 ## Быстрый старт
 
-Используйте [Release Smart UI 0.23](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.23). Для отката сохранён [предыдущий публичный 0.22](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.22). Проверка сборок и симуляции не означает испытание каждого экземпляра платы.
+Используйте [Release Smart UI 0.25](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.25). Для отката сохранён [предыдущий стабильный 0.23](https://github.com/YaziAranea/MeshCore/releases/tag/smartui-0.23). Проверка сборок и симуляции не означает испытание каждого экземпляра платы.
 
 1. Откройте [GitHub Releases](https://github.com/YaziAranea/MeshCore/releases) или артефакты нужного CI-run и скачайте файл строго для своей платы.
 2. Скачайте контрольные суммы из того же выпуска: `SHA256SUMS.txt` для четырёх UF2 и `SHA256SUMS-ESP32.txt` для всех восьми BIN. В общем ZIP находятся те же файлы и `RELEASE-MANIFEST.json`.
@@ -227,7 +227,7 @@ pio run -e Heltec_Wireless_Paper_companion_radio_ble_smartui_full -t mergebin
 
 ## Проверки и статус разработки
 
-Изменения и границы проверки `SmartUI 0.23` описаны в [примечаниях к выпуску](RELEASE_NOTES_SmartUI_0.23_RU.md). Контрольные суммы и манифест публикуются рядом с файлами Release после успешной сборки CI. Проверки старых версий сохранены в их исторических примечаниях и не выдаются за результаты нового выпуска.
+Изменения и границы проверки `SmartUI 0.25` описаны в [примечаниях к выпуску](RELEASE_NOTES_SmartUI_0.25_RU.md). Контрольные суммы и манифест публикуются рядом с файлами Release после проверки комплекта. Источник сборки и границы проверки указаны в манифесте и примечаниях. Проверки старых версий сохранены в их исторических примечаниях и не выдаются за результаты нового выпуска.
 
 Основной CI собирает восемь релизных конфигураций из одного commit: двенадцать прошивок, общий ZIP, USB-помощник и Developer Kit — всего 20 файлов. V3 FS2 и подготовленная SPIFFS проверяются в этом же pipeline. Старый `Heltec_v3_companion_radio_ble` остаётся compile-only представителем общего драйвера, а не V3-файлом SmartUI. Xiao S3 WIO и Heltec T1 не добавляются в Release.
 
@@ -247,8 +247,9 @@ T096 симулируется с реальными bitmap-метриками, T
 - [Проверка SHA-256](docs/VERIFY_RU.md)
 - [Безопасность и радиопараметры](docs/SECURITY_RADIO_RU.md)
 - [История изменений](CHANGELOG.md)
-- [Примечания к Smart UI 0.23](RELEASE_NOTES_SmartUI_0.23_RU.md)
-- [Примечания к предыдущему Smart UI 0.22](RELEASE_NOTES_SmartUI_0.22_RU.md)
+- [Примечания к Smart UI 0.25](RELEASE_NOTES_SmartUI_0.25_RU.md)
+- [Примечания к предрелизу Smart UI 0.24](RELEASE_NOTES_SmartUI_0.24_RU.md)
+- [Примечания к предыдущему стабильному Smart UI 0.23](RELEASE_NOTES_SmartUI_0.23_RU.md)
 - [Примечания к предыдущему Smart UI 0.10](RELEASE_NOTES_SmartUI_0.10_RU.md)
 - [Примечания к прежней встроенной версии 0.06](RELEASE_NOTES_SmartUI_0.06_RU.md)
 - [Подключение внешнего GPS к ProMicro](docs/PROMICRO_GPS_RU.md)

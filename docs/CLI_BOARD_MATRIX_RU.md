@@ -41,10 +41,10 @@ headless-профилю ProMicro/FakeTec V4.
 | Paper | Wireless Paper FULL — `Heltec_Wireless_Paper_companion_radio_ble_smartui_full` |
 
 Другие upstream environments не наследуют эту таблицу автоматически.
-[Выбор платы и файла прошивки](https://github.com/YaziAranea/MeshCore/blob/smartui-0.23/docs/SUPPORTED_BOARDS_RU.md).
+Для SmartUI 0.25 сверяйте [профиль платы](SUPPORTED_BOARDS_RU.md) и [имя файла прошивки](FLASHING_RU.md#какой-файл-выбрать).
 Профили `SmartUI_*_headless` сохраняют задачу уведомлений и защиту АКБ, но
-экранные параметры недоступны. В 0.23 опубликован отдельный
-`ProMicro_FakeTec_RA62_Headless_UI_0.23.uf2` (`SmartUI_ProMicro_headless`).
+экранные параметры недоступны. В 0.25 готовый UF2 без дисплея есть только для ProMicro/FakeTec V4 с HT-RA62:
+`ProMicro_FakeTec_RA62_Headless_UI_0.25.uf2` (`SmartUI_ProMicro_headless`).
 Для него действует столбец ProMicro, кроме всех строк с условием «Экран».
 
 ## Удалённое управление на всех восьми профилях

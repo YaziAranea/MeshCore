@@ -7,7 +7,7 @@ const {spawnSync}=require('node:child_process'),{pathToFileURL}=require('node:ur
 const {installApiMock}=require('./test_api_fixture'),{fullSettingsFixture}=require('./test_full_settings_fixture');
 const root=path.resolve(__dirname,'../..');
 const output=process.env.SMARTUI_SIMPLE_UI_OUTPUT?path.resolve(process.env.SMARTUI_SIMPLE_UI_OUTPUT):fs.mkdtempSync(path.join(os.tmpdir(),'smartui-simple-ui-'));
-const artifact=path.join(output,'SmartUI_USB_Helper_2.9.html');
+const artifact=path.join(output,'SmartUI_USB_Helper_2.10.html');
 const serviceSource=fs.readFileSync(path.join(__dirname,'test_ui.js'),'utf8');
 const serviceStart=serviceSource.indexOf('function installSerialMock('),serviceEnd=serviceSource.indexOf('\nasync function fixture(',serviceStart);
 assert.ok(serviceStart>=0&&serviceEnd>serviceStart,'Existing service mock boundary');
@@ -20,7 +20,7 @@ test.before(async()=>{
   assert.equal(rendered.status,0,rendered.stderr);
   const executablePath=[process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(candidate=>fs.existsSync(candidate));
   browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});
-  console.log('Simple Helper 2.9 browser artifacts: '+output);
+  console.log('Simple Helper 2.10 browser artifacts: '+output);
 });
 test.after(async()=>{await browser?.close();});
 
@@ -244,7 +244,7 @@ test('simple view stays within 390/1440 viewports with usable controls and expor
         }
         return result;
       })).map(problem=>width+': '+problem));
-      await p.screenshot({path:path.join(output,'helper-2.9-simple-'+(width===1440?'desktop':'mobile')+'.png'),fullPage:true});
+      await p.screenshot({path:path.join(output,'helper-2.10-simple-'+(width===1440?'desktop':'mobile')+'.png'),fullPage:true});
     }
     assert.deepEqual(problems,[]);
   }finally{await f.close();}

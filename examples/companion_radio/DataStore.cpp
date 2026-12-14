@@ -194,6 +194,7 @@ uint8_t DataStore::formatFileSystemDetailed() {
   if (failures == STORAGE_FORMAT_OK) {
     // A complete factory reset starts a new contact generation, including
     // callers that rebuild settings without reloading or rebooting first.
+    _channels_ready = true;
     _contacts_limit_ready = true;
     _contacts_limit_crc = 0;
     _contacts_limit_crc_pending = false;
@@ -388,31 +389,59 @@ struct ChannelFiles {
   static constexpr const char* stage() { return "/channels2.next"; }
 };
 
+// Load one complete candidate before calling the host. Keep the 40-slot
+// buffer off the small nRF loop stack and reuse it across recovery attempts.
+struct ChannelSnapshot {
+  std::unique_ptr<ChannelDetails[]> slots;
+  uint8_t count = 0;
+  bool present = false;
+  bool writable = true;
+};
+
 static bool channelRecordFileValid(FILESYSTEM* fs, const char* filename,
-                                   bool* readable = nullptr) {
+                                   bool* readable = nullptr,
+                                   ChannelSnapshot* snapshot = nullptr) {
   static const uint32_t RECORD_SIZE = 68;
+  static_assert(MAX_GROUP_CHANNELS > 0 && MAX_GROUP_CHANNELS <= UINT8_MAX,
+                "Channel index must fit the Companion API");
   if (readable) *readable = true;
   if (!fs->exists(filename)) return false;
+  if (snapshot) snapshot->present = true;
   File file = openStorageRead(fs, filename);
   if (!file) {
     if (readable) *readable = false;
     return false;
   }
   uint8_t record[RECORD_SIZE];
-  // Do not accept an empty file as a committed channel list. An old or
-  // smaller profile with nonzero records remains compatible.
-  uint32_t remaining = static_cast<uint32_t>(file.size());
-  bool valid = remaining != 0 && remaining % RECORD_SIZE == 0;
-  while (valid && remaining > 0) {
+  const uint32_t bytes = static_cast<uint32_t>(file.size());
+  const uint32_t count = bytes / RECORD_SIZE;
+  bool valid = bytes != 0 && bytes % RECORD_SIZE == 0;
+  if (valid && snapshot && !snapshot->slots) {
+    snapshot->slots.reset(new (std::nothrow) ChannelDetails[MAX_GROUP_CHANNELS]());
+    if (!snapshot->slots) {
+      if (readable) *readable = false;
+      valid = false;
+    }
+  }
+  for (uint32_t i = 0; valid && i < count; ++i) {
     if (file.read(record, sizeof(record)) != (int)sizeof(record)) {
       if (readable) *readable = false;
       valid = false;
     } else if (memchr(record + 4, 0, 32) == nullptr) {
       valid = false;
+    } else if (snapshot && i < MAX_GROUP_CHANNELS) {
+      ChannelDetails& ch = snapshot->slots[i];
+      memcpy(ch.name, record + 4, 32);
+      memcpy(ch.channel.secret, record + 36, 32);
     }
-    remaining -= RECORD_SIZE;
   }
   file.close();
+  if (valid && snapshot) {
+    // A larger profile remains readable, but a smaller build must not
+    // turn an ordinary edit into a silent permanent truncation.
+    snapshot->count = static_cast<uint8_t>(count > MAX_GROUP_CHANNELS ? MAX_GROUP_CHANNELS : count);
+    if (count > MAX_GROUP_CHANNELS) snapshot->writable = false;
+  }
   return valid;
 }
 
@@ -503,13 +532,22 @@ static mesh::storage::RecoveryCandidate chooseContactCandidate(
       : mesh::storage::RecoveryCandidate::NONE;
 }
 
-static mesh::storage::RecoveryCandidate chooseChannelCandidate(FILESYSTEM* fs) {
+static mesh::storage::RecoveryCandidate chooseChannelCandidate(
+    FILESYSTEM* fs, ChannelSnapshot& snapshot) {
   using mesh::storage::RecoveryCandidate;
-  if (channelRecordFileValid(fs, ChannelFiles::primary())) return RecoveryCandidate::PRIMARY;
-  // Old .tmp files lack any durable length or CRC. A prefix ending on a
-  // record boundary can look valid. Keep the last committed generation.
-  if (channelRecordFileValid(fs, ChannelFiles::backup())) return RecoveryCandidate::BACKUP;
-  return channelRecordFileValid(fs, ChannelFiles::legacyScratch())
+  auto valid = [&](const char* path) {
+    bool readable;
+    const bool ok = channelRecordFileValid(fs, path, &readable, &snapshot);
+    // A transient failure is not permission to overwrite the unseen data
+    // even if we can display an older, independently complete generation.
+    if (!readable) snapshot.writable = false;
+    return ok;
+  };
+  if (valid(ChannelFiles::primary())) return RecoveryCandidate::PRIMARY;
+  // Historical .tmp lacks a durable completion marker. Never prefer it
+  // over a committed copy, and never load the new staging file.
+  if (valid(ChannelFiles::backup())) return RecoveryCandidate::BACKUP;
+  return valid(ChannelFiles::legacyScratch())
       ? RecoveryCandidate::TEMPORARY : RecoveryCandidate::NONE;
 }
 
@@ -1112,37 +1150,23 @@ bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
 }
 
 void DataStore::loadChannels(DataStoreHost* host) {
-    FILESYSTEM* fs = _getContactsChannelsFS();
-    const char* selected = candidatePath(
-        chooseChannelCandidate(fs), ChannelFiles::primary(),
-        ChannelFiles::legacyScratch(), ChannelFiles::backup());
-    if (!selected) return;
-    File file = openRead(fs, selected);
-    if (file) {
-      bool full = false;
-      uint8_t channel_idx = 0;
-      while (!full) {
-        ChannelDetails ch = {};
-        uint8_t unused[4];
-
-        bool success = (file.read(unused, 4) == 4);
-        success = success && (file.read((uint8_t *)ch.name, 32) == 32);
-        success = success && (file.read((uint8_t *)ch.channel.secret, 32) == 32);
-
-        if (!success) break; // EOF
-
-        ch.name[sizeof(ch.name) - 1] = 0;
-        if (host->onChannelLoaded(channel_idx, ch)) {
-          channel_idx++;
-        } else {
-          full = true;
-        }
-      }
-      file.close();
-    }
+  FILESYSTEM* fs = _getContactsChannelsFS();
+  ChannelSnapshot snapshot;
+  _channels_ready = false;
+  if (chooseChannelCandidate(fs, snapshot) == mesh::storage::RecoveryCandidate::NONE) {
+    // Only a genuinely unconfigured store can start from the default Public
+    // channel. An unreadable store needs a successful reload before editing.
+    _channels_ready = !snapshot.present;
+    return;
+  }
+  for (uint8_t i = 0; i < snapshot.count; ++i) {
+    if (!host->onChannelLoaded(i, snapshot.slots[i])) return;
+  }
+  _channels_ready = snapshot.writable;
 }
 
 bool DataStore::saveChannels(DataStoreHost* host) {
+  if (!_channels_ready) return false;
   static const uint32_t CHANNEL_RECORD_SIZE = 68;
   FILESYSTEM* fs = _getContactsChannelsFS();
   // Never overwrite a generation we couldn't read due to an I/O error.
@@ -1231,8 +1255,18 @@ void DataStore::migrateToSecondaryFS() {
     if (_fsExtra->exists(path)) {
       safe_to_remove_source = filesMatch(_fs, path, _fsExtra, path);
     } else {
-      const char* scratch_suffix = strcmp(path, ChannelFiles::primary()) == 0
-          ? ChannelFiles::stageSuffix() : ".tmp";
+      const bool channels = strcmp(path, ChannelFiles::primary()) == 0;
+      if (channels || strcmp(path, "/contacts3") == 0) {
+        // A cut between the two renames leaves the current generation in
+        // ExtraFS .bak. An old InternalFS conflict is not a newer commit.
+        // Keep both copies, also when the backup could not be inspected.
+        bool readable;
+        const bool valid_backup = channels
+            ? channelRecordFileValid(_fsExtra, ChannelFiles::backup(), &readable)
+            : contactRecordFileValid(_fsExtra, "/contacts3.bak", &readable);
+        if (valid_backup || !readable) continue;
+      }
+      const char* scratch_suffix = channels ? ChannelFiles::stageSuffix() : ".tmp";
       safe_to_remove_source = copyFileTransactional(_fs, path, _fsExtra, path, scratch_suffix);
     }
     if (safe_to_remove_source) {

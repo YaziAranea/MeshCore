@@ -8,8 +8,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tools/usb-helper"
-HTML_NAME = "SmartUI_USB_Helper_2.9.html"
-ZIP_NAME = "SmartUI_USB_Helper_2.9.zip"
+VERSION = "2.10"
+HTML_NAME = f"SmartUI_USB_Helper_{VERSION}.html"
+ZIP_NAME = f"SmartUI_USB_Helper_{VERSION}.zip"
 
 
 def digest(data):
@@ -31,6 +32,8 @@ def render():
         raise ValueError("Offline helper must not load external resources")
     if "connect-src 'none'" not in html:
         raise ValueError("Missing offline network policy")
+    if f"Помощник {VERSION} · MeshCore" not in html:
+        raise ValueError("Helper display version differs from download name")
     return html.encode("utf-8")
 
 
@@ -44,6 +47,7 @@ def package(output):
     for name in ("docs/SUPPORTED_BOARDS_RU.md", "docs/MIGRATION_1.18_RU.md",
                  "docs/MIGRATION_1.19_RU.md", "docs/REMOTE_CLI_RU.md",
                  "docs/FLASHING_RU.md", "docs/HELPER_CONSOLE_RU.md", "docs/HELPER_SIMPLE_RU.md",
+                 "RELEASE_NOTES_SmartUI_0.25_RU.md",
                  "RELEASE_NOTES_SmartUI_0.24_RU.md", "RELEASE_NOTES_SmartUI_0.23_RU.md", "RELEASE_NOTES_SmartUI_0.22_RU.md",
                  "RELEASE_NOTES_SmartUI_0.21_RU.md", "RELEASE_NOTES_SmartUI_0.20_RU.md"):
         readme = readme.replace(f"](../../{name})", f"]({name})")
@@ -69,7 +73,8 @@ def package(output):
         "docs/BUILD_RU.md": (ROOT / "docs/BUILD_RU.md").read_bytes(),
         "docs/VERIFY_RU.md": (ROOT / "docs/VERIFY_RU.md").read_bytes(),
         "variants/promicro/variant.cpp": (ROOT / "variants/promicro/variant.cpp").read_bytes(),
-        "tools/usb-helper/README_RU.md": "# USB Helper 2.9\n\n[Инструкция, возможности и подключение](../../README_RU.md).\n".encode("utf-8"),
+        "tools/usb-helper/README_RU.md": "# USB Helper 2.10\n\n[Инструкция, возможности и подключение](../../README_RU.md).\n".encode("utf-8"),
+        "RELEASE_NOTES_SmartUI_0.25_RU.md": (ROOT / "RELEASE_NOTES_SmartUI_0.25_RU.md").read_bytes(),
         "RELEASE_NOTES_SmartUI_0.24_RU.md": (ROOT / "RELEASE_NOTES_SmartUI_0.24_RU.md").read_bytes(),
         "RELEASE_NOTES_SmartUI_0.23_RU.md": (ROOT / "RELEASE_NOTES_SmartUI_0.23_RU.md").read_bytes(),
         "tools/smartui-cli/README.md": (ROOT / "tools/smartui-cli/README.md").read_bytes(),

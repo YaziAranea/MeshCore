@@ -32,6 +32,11 @@ PRELUDE = r'''
 struct ContactInfo { struct { uint8_t pub_key[32] = {}; } id; char name[32] = {}; int type = 1; };
 struct ChannelDetails { struct { uint8_t secret[32] = {}; } channel; char name[32] = {}; };
 struct FakeMesh {
+  enum class QuickReplyStatus : uint8_t { Idle, Sent, Failed, Delivered };
+  QuickReplyStatus status=QuickReplyStatus::Idle;
+  QuickReplyStatus takeQuickReplyStatus(const char*) {
+    auto result=status; status=QuickReplyStatus::Idle; return result;
+  }
   std::vector<ContactInfo> contacts;
   std::vector<ChannelDetails> channels;
   const char* quick_overrides[9] = {};
@@ -76,8 +81,9 @@ struct FakeMesh {
 enum class UIEventType { ack };
 struct FakeTask {
   char alert[80] = {};
+  unsigned confirmations=0;
   void showAlert(const char* text, int) { snprintf(alert, sizeof(alert), "%s", text); }
-  void notify(UIEventType) {}
+  void notify(UIEventType) { ++confirmations; }
   void showUnreadMessages() {}
 };
 '''
@@ -123,6 +129,14 @@ int main() {
   h.selectQuickTarget(); h.selectQuickTarget();
   CHECK(the_mesh.sent == 1); CHECK(the_mesh.last_contact == 1);
   CHECK(!h._quick_keyboard_text[0]); CHECK(!h._quick_keyboard_open);
+  CHECK(!strcmp(h.task.alert,"В очереди") && !h.task.confirmations);
+  CHECK(!h._quick_recent_contacts.count());
+  the_mesh.status=FakeMesh::QuickReplyStatus::Sent;
+  h.serviceQuickReplyStatus();
+  CHECK(!strcmp(h.task.alert,"Отправлено") && !h.task.confirmations);
+  the_mesh.status=FakeMesh::QuickReplyStatus::Delivered;
+  h.serviceQuickReplyStatus(); h.serviceQuickReplyStatus();
+  CHECK(!strcmp(h.task.alert,"Узел подтвердил") && h.task.confirmations==1);
   CHECK(h._quick_recent_contacts.count() == 1);
 
   // Recent recipient is a public key, not a mutable list ordinal.
@@ -173,6 +187,18 @@ int main() {
   ch.selectQuickTarget(); CHECK(the_mesh.sent == 1);
   strcpy(the_mesh.channels[0].name, "Public"); ch.selectQuickTarget();
   CHECK(the_mesh.sent == 2); CHECK(the_mesh.last_channel == 0);
+  CHECK(!strcmp(ch.task.alert,"В очереди") && !ch.task.confirmations);
+  ch.openQuickKeyboard(); strcpy(ch._quick_keyboard_text,"Новая запись");
+  the_mesh.status=FakeMesh::QuickReplyStatus::Failed;
+  ch.serviceQuickReplyStatus();
+  CHECK(!strcmp(ch._quick_keyboard_text,"Новая запись"));
+  CHECK(!strcmp(ch._quick_failed_draft,"ТЕСТ") && !ch.task.confirmations);
+  ch.resetQuickKeyboard();
+  CHECK(ch.beginDirectReply(the_mesh.contacts[0].id.pub_key,"Anna"));
+  CHECK(!ch._quick_keyboard_text[0]); // never copy a failed draft to a different target
+  ch.resetQuickKeyboard(); ch.openQuickKeyboard();
+  CHECK(!strcmp(ch._quick_keyboard_text,"ТЕСТ") && !ch._quick_target_identity_valid);
+  ch.resetQuickKeyboard(); ch.openQuickKeyboard(); CHECK(!ch._quick_keyboard_text[0]);
 
   // A deleted final row cannot hide Back or change the selected identity.
   seed(); Home last; typing(last);

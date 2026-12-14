@@ -29,6 +29,7 @@ static void noteSmartUiMessage(uint32_t generation,uint8_t flags) { ledger.noteM
 struct MyMesh {
   struct Frame {
     int len=0;uint8_t buf[176]={};uint32_t ui_generation=0;uint8_t ui_flags=0;
+    uint32_t room_sync_before=UINT32_MAX;
     bool isChannelMsg() const { return buf[0]==8; }
   };
   uint32_t before=0xfeedface;
@@ -36,7 +37,8 @@ struct MyMesh {
   uint32_t after=0xaabbccdd;
   int offline_queue_len=0;
   uint32_t next_ui_message_generation=0;
-  bool addToOfflineQueue(const uint8_t[],int,uint32_t=0,uint8_t=0);
+  bool addToOfflineQueue(const uint8_t[],int,uint32_t=0,uint8_t=0,uint32_t=UINT32_MAX);
+  void scheduleContactsSave() {}
   int peekOfflineQueue(uint8_t[],uint32_t&,uint8_t&) const;
   void commitOfflineQueue();
   uint32_t nextUiMessageGeneration();

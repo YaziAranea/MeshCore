@@ -93,8 +93,11 @@ int main(){
 
 
 def cache_code(source):
+    wrapping='\n'.join(function(source,marker) for marker in (
+        'static size_t richUtf8Len(', 'static bool richIgnorableUtf8Mark(',
+        'static bool nextWrappedRichLine(DisplayDriver& display, const char*& src, char* out, size_t out_len, int max_width) {'))
     methods='\n'.join(function(source,marker) for marker in (
-        '  int selectChatRenderCount(', '  int renderChatFeed(',
+        '  int measureChatEntryLines(', '  int selectChatRenderCount(', '  int renderChatFeed(',
         '  void renderChatFilterHeader(', '  void renderChatList('))
     return r'''
 #include <algorithm>
@@ -104,9 +107,17 @@ def cache_code(source):
 #include <cstring>
 #include "UiTiming.h"
 #define UI_CHAT_RENDER_LINE_LIMIT 0
+#ifdef HELTEC_T114
 #define UI_T096_PREMIUM_TFT 0
+#define UI_T114_APPEARANCE_MENU 1
+#define UI_NATIVE_TFT_PROFILE 1
+#else
+#define UI_T096_PREMIUM_TFT 1
 #define UI_T114_APPEARANCE_MENU 0
 #define UI_NATIVE_TFT_PROFILE 0
+#endif
+#include <string>
+#include <vector>
 #define UI_QUICK_REPLY_KEYBOARD 0
 #define NETWORK_STATUS_VIA_RELAY 1
 #define UI_CHAT_EDGE_PAUSE_MILLIS 2000
@@ -127,15 +138,16 @@ int uiLineIconAdvance(DisplayDriver&){return 10;}
 int relay_packet_icon=1,direct_packet_icon=0;
 void drawUiLineIcon(DisplayDriver&,int,int,int){}
 void drawOriginNameRich(DisplayDriver&,int,int,const char*){}
-void drawRichTextLine(DisplayDriver&,int,int,const char*){}
+std::vector<std::string> lines;
+void drawRichTextLine(DisplayDriver&,int,int,const char* line){lines.emplace_back(line);}
 void drawRichTextStaticEllipsized(DisplayDriver&,int,int,int,const char*){}
-bool nextWrappedRichLine(DisplayDriver&,const char*& source,char* out,size_t capacity,int width){
-  if(!*source)return false;
-  size_t n=std::min(strlen(source),std::min(capacity-1,size_t(width/6)));
-  memcpy(out,source,n);out[n]=0;source+=n;return n!=0;
+const uint8_t* richEmojiIconAt(const char*,size_t*){return nullptr;}
+int richTextWidth(DisplayDriver&,const char* text){
+  int w=0;for(;*text;++text)if((*text&0xc0)!=0x80)w+=6;return w;
 }
+''' + wrapping + r'''
 struct Task{int getUiBottomColor(){return 0;}};
-struct Entry{uint32_t recv_timestamp;int flags=0;char origin[32];char text[160];};
+struct Entry{uint32_t recv_timestamp,revision;int flags=0;char origin[32];char text[160];};
 struct Home {
   Task task;Task* _task=&task;Entry chat[12]{};int _chat_item_h[12]{};
   bool _chat_layout_valid=false;
@@ -146,20 +158,55 @@ struct Home {
 };
 int main(){
   DisplayDriver display;Home home;
+  // Exercise both the measurement and paint paths; blank paragraphs must
+  // advance by one line rather than ending the rest of a channel message.
+  for(const char* text:{"Встреча\nЗавтра", "Встреча\n\nЗавтра", "Встреча\r\n\r\nЗавтра",
+                         "\nЗавтра", "\n\nЗавтра", "Встреча\n\n\nЗавтра"}) {
+    strcpy(home.chat[0].origin,"А");strcpy(home.chat[0].text,text);
+    const int breaks=std::count(text,text+strlen(text),'\n');
+    const int expected=breaks+1+(UI_T096_PREMIUM_TFT ? 1 : 0);
+    assert(home.measureChatEntryLines(display,0)==expected);
+    const int h=home.renderChatFeed(display,1,0,0,false);
+    lines.clear();assert(home.renderChatFeed(display,1,0,0,true)==h);
+    assert(lines.size()==size_t(breaks+1) && lines.back()=="Завтра");
+    for(int i=1;i<breaks;++i)assert(lines[i].empty());
+  }
+  char tiny[1];const char* p="А";const char* before=p;
+  assert(!nextWrappedRichLine(display,p,tiny,sizeof(tiny),100) && p==before);
+  puts("PASS real channel paragraph measurement/draw, LF/CRLF, leading breaks and no-progress guard");
   const uint32_t times[12]={110,109,108,107,106,105,104,103,102,101,101,100};
   for(int i=0;i<12;++i){home.chat[i].recv_timestamp=times[i];strcpy(home.chat[i].origin,"Alice");strcpy(home.chat[i].text,"a");}
+  home.chat[0].revision=the_mesh.revision;
   home.renderChatList(display,12);const int old_height=home._chat_layout_total_h;
   for(int i=11;i>0;--i)home.chat[i]=home.chat[i-1];
   home.chat[0].recv_timestamp=111;memset(home.chat[0].text,'a',159);home.chat[0].text[159]=0;
-  ++the_mesh.revision;now+=1000;home.renderChatList(display,12);
+  home.chat[0].revision=++the_mesh.revision;now+=1000;home.renderChatList(display,12);
   const int measured=home.renderChatFeed(display,12,0,0,false);
   assert(home._chat_layout_total_h==measured && measured>old_height);
   assert(home._chat_scroll_px==measured-(display.height()-10));
   strcpy(home.chat[0].text,"same-second replacement");
-  ++the_mesh.revision;home.renderChatList(display,12);
+  home.chat[0].revision=++the_mesh.revision;home.renderChatList(display,12);
   assert(home._chat_layout_total_h==home.renderChatFeed(display,12,0,0,false));
   assert(home._chat_latest_ts==the_mesh.revision);
   puts("PASS chat height/reveal revision after old XOR collision and same-second content changes");
+  // A filtered list is already newest-first. Hidden channel arrivals must
+  // neither restart the edge pause nor jump to the newest visible message.
+  const uint32_t pause=home._chat_pause_until;
+  home._chat_scroll_px=45;
+  ++the_mesh.revision;now+=500;home.renderChatList(display,12);
+  assert(home._chat_scroll_px==45 && home._chat_pause_until==pause);
+  assert(home._chat_latest_ts==home.chat[0].revision);
+  const int removed=home._chat_item_h[11];
+  ++the_mesh.revision;home.renderChatList(display,11); // Hidden arrival evicted the oldest A.
+  assert(home._chat_scroll_px==45-removed && home._chat_pause_until==pause);
+  assert(home._chat_layout_total_h==home.renderChatFeed(display,11,0,0,false));
+  now=pause; ++the_mesh.revision;home.renderChatList(display,11);
+  assert(home._chat_scroll_px==44-removed && home._chat_scroll_dir==-1);
+  home.chat[0].revision=++the_mesh.revision; // Same payload and RTC second, visible channel.
+  home.renderChatList(display,11);
+  assert(home._chat_scroll_px==home._chat_layout_total_h-(display.height()-10));
+  assert(home._chat_pause_until==now+UI_CHAT_EDGE_PAUSE_MILLIS);
+  puts("PASS hidden chat arrivals, eviction anchor, continuing scroll and identical visible arrivals");
 }
 '''
 
@@ -169,7 +216,8 @@ def main():
     parser.add_argument('--out',type=Path,default=ROOT/'qa_outputs/ui-regressions-test1')
     args=parser.parse_args()
     source=(ROOT/'src/helpers/ui/companion-new/UITask.cpp').read_text(encoding='utf-8')
-    for name,code in [('refresh',refresh_code(source)),('filter',filter_code(source)),('cache',cache_code(source))]:
+    for name,code in [('refresh',refresh_code(source)),('filter',filter_code(source)),('cache_t096',cache_code(source)),
+                      ('cache_t114','#define HELTEC_T114 1\n'+cache_code(source))]:
         print(run_cpp(code,args.out.resolve(),name),end='')
 
 

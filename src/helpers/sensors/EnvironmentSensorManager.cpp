@@ -722,7 +722,14 @@ bool EnvironmentSensorManager::setSettingValue(const char* name, const char* val
   }
   if (strcmp(name, "gps_interval") == 0) {
     uint32_t interval_seconds = atoi(value);
-    gps_update_interval_sec = interval_seconds > 0 ? interval_seconds : 1;
+    if (interval_seconds == 0) interval_seconds = 1;
+    if (interval_seconds > 86400U) interval_seconds = 86400U;
+    if (interval_seconds != gps_update_interval_sec) {
+      gps_update_interval_sec = interval_seconds;
+      // Allow one normal sampling tick for a new fix without resetting UART
+      // or waiting out the previous (possibly day-long) deadline.
+      if (gps_wake) _next_gps_update = static_cast<uint32_t>(millis()) + 1000U;
+    }
     return true;
   }
   #endif
@@ -831,13 +838,21 @@ void EnvironmentSensorManager::loop() {
              !_location->waitingTimeSync());
         // Copy the position before the receiver goes to sleep as well.
         if (ready_to_sleep || static_cast<int32_t>(now - _next_gps_update) >= 0) {
-          if (_location->hasValidFix()) {
+          // During acquisition a provider can still expose a previous fix.
+          // Retry in 1 s until the first live fix, not a full interval later.
+          // Periodic receivers intentionally retain their last sample. Keep
+          // the pre-sleep copy, but don't replace the current position with
+          // a prior session's cached coordinates during continuous startup.
+          if (_location->hasValidFix() &&
+              (ready_to_sleep || _location->getGpsPeriod() != 0 || _location->isValid())) {
             node_lat = static_cast<double>(_location->getLatitude()) / 1000000.;
             node_lon = static_cast<double>(_location->getLongitude()) / 1000000.;
             node_altitude = static_cast<double>(_location->getAltitude()) / 1000.;
             MESH_DEBUG_PRINTLN("lat %f lon %f alt %f", node_lat, node_lon, node_altitude);
+            _next_gps_update = now + gps_update_interval_sec * 1000U;
+          } else {
+            _next_gps_update = now + 1000U;
           }
-          _next_gps_update = now + gps_update_interval_sec * 1000U;
         }
         if (ready_to_sleep) sleep_gps();
       }

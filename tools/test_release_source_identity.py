@@ -18,7 +18,13 @@ class BuildIdentityTests(GitCheckoutFixture, unittest.TestCase):
     def identity(self, root=None, *, config=None, script=BUILD_SCRIPT):
         project_root = root or self.root
         definitions = []
-        env = SimpleNamespace(
+        class FakeSConsEnv(SimpleNamespace):
+            def __getitem__(self, key):
+                return getattr(self, key)
+
+        self.compiler_env = {"SOURCE_DATE_EPOCH": "42"}
+        env = FakeSConsEnv(
+            ENV=self.compiler_env,
             subst=lambda value: str(project_root) if value == "$PROJECT_DIR" else value,
             GetProjectConfig=lambda: SimpleNamespace(path=str(config or project_root / "platformio.ini")),
             Append=lambda **values: definitions.extend(values["CPPDEFINES"]),
@@ -35,6 +41,16 @@ class BuildIdentityTests(GitCheckoutFixture, unittest.TestCase):
     def test_clean_identity_accepts_original_crlf_bytes(self):
         self.assertIn(b"source.cpp", self.git("diff", "--name-only", "HEAD", "--"))
         self.assertEqual(self.identity(), self.expected())
+
+    def test_uses_commit_timestamp_instead_of_wall_clock_or_external_override(self):
+        with patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "1234"}):
+            self.assertEqual(self.identity(), self.expected())
+            self.assertEqual(self.compiler_env["SOURCE_DATE_EPOCH"],
+                             self.git("show", "-s", "--format=%ct", "HEAD").decode().strip())
+            self.assertEqual(os.environ["SOURCE_DATE_EPOCH"], "1234")
+            (self.root / "source.cpp").write_bytes(b"not this commit")
+            self.assertEqual(self.identity(), self.expected(dirty=True))
+            self.assertEqual(self.compiler_env["SOURCE_DATE_EPOCH"], "42")
 
     def test_local_config_marks_build_dirty_even_when_empty(self):
         local = self.root / "platformio.local.ini"

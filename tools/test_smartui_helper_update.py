@@ -20,13 +20,15 @@ class HelperUpdateTests(unittest.TestCase):
         # Exercise the historical 0.20 operation with its original asset names.
         # The public package now targets a newer release and must never use it.
         historical = self.enterContext(ExitStack())
-        firmware_names = tuple(name.replace("_UI_0.24", "_UI_0.20")
+        firmware_names = tuple(name.replace("_UI_0.25", "_UI_0.20")
                                for name in update.release.FIRMWARE_NAMES)
         historical.enter_context(patch.multiple(update.release, VERSION="0.20", TAG="smartui-0.20",
             NOTES_NAME="RELEASE_NOTES_SmartUI_0.20_RU.md", ARCHIVE_NAME="SmartUI_0.20_all-boards.zip",
             FIRMWARE_NAMES=firmware_names))
         historical.enter_context(patch.multiple(update.developer_kit, VERSION="0.20",
             ZIP_NAME="SmartUI_Developer_Kit_0.20.zip"))
+        historical.enter_context(patch.multiple(update.helper,
+            HTML_NAME="SmartUI_USB_Helper_2.9.html", ZIP_NAME="SmartUI_USB_Helper_2.9.zip"))
         unchanged = set(firmware_names) | update.CHECKSUMS
         changed = update.NEW_HELPER | {update.developer_kit.ZIP_NAME, update.release.ARCHIVE_NAME,
                                       update.release.NOTES_NAME, update.release.MANIFEST_NAME}

@@ -138,8 +138,9 @@ void SerialWifiInterface::serviceClientState() {
 
 void SerialWifiInterface::pumpTx() {
   serviceClientState();
-  if (!_session_approved || !deviceConnected || !client.connected() ||
-      _tx_queue_len == 0) {
+  if (!_session_approved || !deviceConnected || _tx_queue_len == 0) return;
+  if (!client.connected()) {
+    closeApprovedSession();
     return;
   }
 
@@ -149,7 +150,10 @@ void SerialWifiInterface::pumpTx() {
                            ? remaining
                            : SMARTUI_WIFI_TX_BUDGET;
   const int socket_fd = client.fd();
-  if (socket_fd < 0) return;
+  if (socket_fd < 0) {
+    closeApprovedSession();
+    return;
+  }
   const int sent = send(socket_fd, &frame.buf[frame.offset], chunk,
                         MSG_DONTWAIT);
   size_t written = sent > 0 ? static_cast<size_t>(sent) : 0;
@@ -299,6 +303,7 @@ size_t SerialWifiInterface::writeFrame(const uint8_t src[], size_t len) {
     return 0;
   }
 
+  const uint32_t generation = _session_generation;
   TxFrame& frame = _tx_queue[_tx_queue_len++];
   frame.len = static_cast<uint16_t>(len + 3);
   frame.offset = 0;
@@ -307,7 +312,9 @@ size_t SerialWifiInterface::writeFrame(const uint8_t src[], size_t len) {
   frame.buf[2] = static_cast<uint8_t>((len >> 8) & 0xFF);
   memcpy(&frame.buf[3], src, len);
   pumpTx();
-  return len;
+  // A fatal first send closes the session and discards the whole queue.
+  // EAGAIN and partial writes retain ownership and must not be duplicated.
+  return generation == _session_generation ? len : 0;
 }
 
 size_t SerialWifiInterface::checkRecvFrame(uint8_t dest[]) {

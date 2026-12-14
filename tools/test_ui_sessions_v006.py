@@ -49,12 +49,19 @@ def session_code(source):
     methods = source[start:source.index('  void drawQuickKeyboardKey(', start)] + '\n#endif\n'
     home_methods = '\n'.join(function(source, marker) for marker in (
         '  bool hasActiveComposeSession() const', '  void resetToFirstPage()', '  bool isClockPage() const',
-        '  void captureChatFilterChoice()'))
+        '  void captureChatFilterChoice()', '  void cancelAdcEdit()', '  bool isIdleForNightPrompt() const',
+        '  bool isWaitingForShutdownRelease() const'))
+    home_methods += function(source[source.index('class HomeScreen'):],
+                             '  void poll() override').replace(' override', '')
+    power_input = function(source, '    if (c == KEY_ENTER && _page == HomePage::SHUTDOWN)')
+    adc_input = function(source[source.index('  bool handleCompactSettingsInput('):],
+                         '      if (_page == HomePage::ADC_RESET) {')
     start = source.index('  bool handleInput(char c) override', source.index('class HomeScreen'))
     start = source.index('    if (_quick_reply_open)', start)
     input_block = source[start:source.index('#if UI_COMPACT_SETTINGS_MENU == 1', start)]
     host_methods = '\n'.join(function(source, marker).replace('UITask::', '') for marker in (
         'void UITask::gotoHomeFirstScreen()', 'bool UITask::hasActiveComposeSession() const',
+        'char UITask::handleTripleClick(char c)',
         'void UITask::markDisplayWake(bool reset_to_clock)', 'void UITask::handlePendingPopupWake()',
         'bool UITask::shouldDeferPaperDisplay() const',
         'bool UITask::shouldHoldLightSleepLock() const'))
@@ -74,18 +81,31 @@ def session_code(source):
 #define UI_DISPLAY_RECOVER_RETRY_MS 50
 uint32_t now=100;
 uint32_t millis() { return now; }
-enum class HomePage { CLOCK, CHAT };
+#define UI_ADC_MULTIPLIER_PAGE 1
+#define MESH_DEBUG_PRINTLN(...)
+enum class HomePage { CLOCK, CHAT, ADC_RESET, SETTINGS, SHUTDOWN };
 HomePage defaultHomePage() { return HomePage::CLOCK; }
 ''' + constants + r'''
 class HomeScreen { public:
-  FakeTask task; FakeTask* _task=&task;
+  HomeScreen() { resetQuickKeyboard(); }
+  struct ButtonTask : FakeTask {
+    bool pressed=true;
+    int shutdowns=0;
+    bool isButtonPressed() const { return pressed; }
+    void shutdown() { ++shutdowns; } // Returns like a declined storage flush.
+  } task;
+  ButtonTask* _task=&task;
   HomePage _page=HomePage::CHAT;
   bool _settings_open=false, _quick_reply_open=false, _shutdown_init=false;
   uint8_t _quick_reply_idx=0;
   int _chat_scroll_px=0, _chat_scroll_dir=0, _chat_pause_until=0, _chat_latest_ts=0;
+  bool _adc_edit=false, _adc_reset_confirm=false;
+  float _adc_draft=0;
+  int adc_restores=0;
+  void restoreAdcDefaultConfirmed() { ++adc_restores; }
   bool _chat_layout_valid=false;
   int _chat_layout_total_h=0, _chat_item_h[UI_CHAT_LIST_SIZE]={};
-''' + fields + methods + home_methods + '\n bool handleInput(char c) {\n' + input_block + r'''
+''' + fields + methods + home_methods + '\n bool handleInput(char c) {\n' + input_block + adc_input + power_input + r'''
   return false;
  }
 };
@@ -101,6 +121,7 @@ struct UITask {
   uint32_t _button_wake_pending_until=0, _display_wake_lock_until=0, _ble_state_changed_at=0;
   UITask(HomeScreen& h):home(&h),curr(&h) {}
   void setCurrScreen(void* next) { curr=next; }
+  char checkDisplayOn(char c) { return c; }
   void invalidateBatteryCache() {}
   void extendAutoOff(unsigned long) {}
   void scheduleDisplayRecover(bool, unsigned long) {}
@@ -113,6 +134,28 @@ struct UITask {
 int main() {
   unsigned checks=0;
   #define CHECK(x) do { ++checks; assert(x); } while(0)
+  {
+    HomeScreen h; UITask task(h); h._page=HomePage::SHUTDOWN;
+    CHECK(h.handleInput(KEY_ENTER) && h.isWaitingForShutdownRelease());
+    task._popup_pending=true;
+    h.poll(); task.handlePendingPopupWake(); // Incoming DM before original release.
+    CHECK(task.curr==&h && task._popup_pending && h.task.shutdowns==0);
+    h.task.pressed=false; h.poll(); task.handlePendingPopupWake();
+    CHECK(!h.isWaitingForShutdownRelease() && h.task.shutdowns==1);
+    CHECK(!task._popup_pending && task.curr==task.msg_preview);
+    task.curr=&h; h._page=HomePage::CHAT; h.poll();
+    CHECK(h.task.shutdowns==1); // No deferred action on a later reply.
+  }
+  for (bool triple : {true,false}) {
+    HomeScreen h; UITask task(h);
+    h._page=HomePage::ADC_RESET; h._settings_open=true;
+    CHECK(h.handleInput(KEY_NEXT) && h._adc_reset_confirm);
+    CHECK(!h.isIdleForNightPrompt());
+    if (triple) task.handleTripleClick(KEY_ENTER);
+    else { now=30100; task.checkIdle(); }
+    CHECK(h.isClockPage() && h.isIdleForNightPrompt());
+    CHECK(!h._adc_reset_confirm && !h._adc_edit && h.adc_restores==0);
+  }
   for (int stage=0; stage<3; ++stage) {
     HomeScreen h; h.openQuickKeyboard(); h._quick_reply_open=true;
     CHECK(h.appendQuickKeyboardText("ВСТРЕЧА У МОСТА"));
